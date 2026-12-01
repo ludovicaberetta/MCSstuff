@@ -1,0 +1,67 @@
+{
+  "_help": {
+    "root_dir": "Folder that contains the PROTON and CARBON sub-folders with the cases (PROTON/p030mm, CARBON/c270mm, ...). Each case folder holds one .inp file per medium and the .23 / .23.gz output files.",
+    "output_dir": "Folder where the tables and logs are saved (created if it does not exist). Choose any path.",
+    "only": "Optional: analyse one case folder only, e.g. \"p030mm\" (\"p030\" also works). null = all cases.",
+    "nRows": "Optional: read only the first N rows of each file (quick tests). null = all rows.",
+    "stop_on_error": "false: a failed case is recorded and the others go on; true: stop at the first error.",
+    "expected_configurations": "Optional: number of configurations you expect (protons 1 per energy, carbon 2 per energy). If planned or successful differs, the job reports failure. null = no check.",
+    "allow_partial": "false: if something failed the combined table is NOT written; true: write it as all_scatterer_table.partial.csv.",
+    "parameters": "Parameters of the analysis. column_names: columns of the raw files, in file order. positions_scoring [cm]: the four scoring surfaces (window, nozzle, 60 cm air, 100 cm air). tolerance [cm]. histogram_n_bins: common number of histogram bins (integer >= 2). cleaning_cut_mode: 'ellipse' (ellipse_peak_fraction), 'theta' (theta_percentile_min/max) or 'angle_percentile' (angle_percentile_min/max). X0, j, Z_A_water, K, I, rest_energy_electron: physical constants. The beam energy, particle, charge and ripple-filter flag are NOT set here: they are read from each case folder and input file. FWHM_0, sigma_0_*, covariance0_*, z0 and columns are kept from your previous file (the table-only analysis may not use them)."
+  },
+  "root_dir": "path/to/energie_intermedie/RAW_DATA",
+  "output_dir": "path/to/results_intermediate_energies",
+  "only": null,
+  "nRows": null,
+  "stop_on_error": false,
+  "expected_configurations": null,
+  "allow_partial": false,
+  "parameters": {
+    "column_names": [
+      "x - coordinate",
+      "y - coordinate",
+      "scoring position",
+      "cx",
+      "cy",
+      "cz",
+      "total energy",
+      "momentum"
+    ],
+    "positions_scoring": [
+      -96.0,
+      -60.0,
+      0.0,
+      100.0
+    ],
+    "tolerance": 0.001,
+    "histogram_n_bins": 200,
+    "FWHM_0": 15.0,
+    "sigma_0_angle": 0.0,
+    "sigma_0_theta": 0.0,
+    "covariance0_x": 0.0,
+    "covariance0_y": 0.0,
+    "z0": -1200.0,
+    "X0": 360.8,
+    "j": 0.2,
+    "Z_A_water": 0.555,
+    "K": 0.307075,
+    "I": 7.8e-05,
+    "rest_energy_electron": 0.511,
+    "cleaning_cut_mode": "theta",
+    "theta_percentile_min": 0.0,
+    "theta_percentile_max": 98.0,
+    "ellipse_peak_fraction": 0.1,
+    "columns": {
+      "x - coordinate": "x",
+      "y - coordinate": "y",
+      "x_prime": "xp",
+      "y_prime": "yp",
+      "theta": "theta",
+      "delta energy": "delta_energy",
+      "delta_xp": "delta_xp",
+      "delta_yp": "delta_yp",
+      "delta_theta": "delta_theta",
+      "delta_energy": "delta_energy"
+    }
+  }
+}

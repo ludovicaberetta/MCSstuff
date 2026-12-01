@@ -1,0 +1,32 @@
+{
+  "_help": {
+    "output_dir": "Folder where all the results are saved (created if it does not exist). Choose any path.",
+    "particle_type": "'carbon ion' or 'proton'. Loads the default parameters of that beam.",
+    "file_vacuum": "Path of the simulation output file of the VACUUM run.",
+    "file_air": "Path of the matching AIR run file.",
+    "parameters": "Only the parameters that differ from the defaults (same names as the Streamlit page). cleaning_cut_mode: 'ellipse' (ellipse_peak_fraction), 'theta' (theta_percentile_min/max) or 'angle_percentile' (angle_percentile_min/max). tolerance [cm]; positions_scoring [cm] in beam order; rest_energy and kinetic_energy [MeV]; FWHM_0 [mm]; sigma_0_angle and sigma_0_theta [mrad]; z0 [mm]; z = charge number; ripple_filters true/false."
+  },
+  "file_vacuum": "path/to/vacuum_run_fort.23",
+  "file_air": "path/to/air_run_fort.23",
+  "output_dir": "path/to/results_parallel",
+  "particle_type": "carbon ion",
+  "parameters": {
+    "ripple_filters": false,
+    "cleaning_cut_mode": "ellipse",
+    "ellipse_peak_fraction": 0.001,
+    "tolerance": 0.5,
+    "positions_scoring": [
+      -96.0,
+      -60.0,
+      0.0,
+      100.0
+    ],
+    "rest_energy": 11174.8638,
+    "kinetic_energy": 4786.08,
+    "FWHM_0": 15.0,
+    "sigma_0_angle": 0.0,
+    "sigma_0_theta": 0.0,
+    "z0": -1200,
+    "z": 6
+  }
+}
