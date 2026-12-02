@@ -13,6 +13,8 @@ three of them also have a **Streamlit page** (interactive).
 | Bar of charge (CT) | Sinograms and CT reconstructions of the source (rotated bar or Gaussian) in four branches: measured, configured scattering, fitted Gaussian, intrinsic bar | folder of runs with different initial phases | `BarOfCharge` | `main_CT.py` |
 | Intermediate energies | Light, table-only batch: for every energy case (PROTON/p***mm, CARBON/c***mm) it writes the table of the scatterer parameters (no plots) | folder with all energy cases | `IntermediateEnergies` | none |
 
+The documentation of the library (pipeline, call graphs, reference of the functions) is published on GitHub Pages; see section 6.
+
 The detailed description of every input (parameters, default values, scatterer tables, cuts, what a job saves) is in
 [`templates/README.md`](templates/README.md).
 
@@ -27,6 +29,14 @@ MCSstuff/
 │   ├── MyLib.py                       scientific library (all the calculations)
 │   ├── StreamlitLib.py                support code of the Streamlit pages
 │   └── JobLib.py                      support code of the jobs
+├── docs/                              Sphinx documentation (published on GitHub Pages)
+│   ├── conf.py                        Sphinx configuration (Furo theme)
+│   ├── index.rst                      home page
+│   ├── reference.rst                  reference of the functions of MyLib.py (from the docstrings)
+│   ├── make_overview.py               generates overview.rst and the pipeline figure
+│   ├── make_callgraphs.py             generates callgraphs.rst and the call graphs
+│   └── requirements.txt               packages needed to build the documentation
+├── .github/workflows/docs.yml         builds and publishes the documentation
 ├── templates/
 │   ├── README.md                      inputs in detail
 │   ├── Jobs/
@@ -43,7 +53,7 @@ MCSstuff/
     └── RunMe.sh                       Runs the same bar-of-charge simulation changing the initial phase
 ```
 
-The files in `templates/` are **templates**: copy them and edit the copy with your own paths and parameters. Keep your
+The documentation of the library is in `docs/` and is described in section 6. The files in `templates/` are **templates**: copy them and edit the copy with your own paths and parameters. Keep your
 data and your results outside the repository. All the code is meant to be launched from the repository root (the
 folder that contains `lib/` and `templates/`). `tools/` contains the scripts used to run the simulations on the
 cluster or iteratively; they are not needed to analyze already existing simulations.
@@ -62,6 +72,8 @@ cluster or iteratively; they are not needed to analyze already existing simulati
 ```bash
 pip install numpy pandas scipy matplotlib plotly scikit-image landaupy streamlit ipywidgets ipython scikit-learn kaleido
 ```
+
+To build the documentation (`docs/`) you also need `sphinx` and `furo` (`pip install -r docs/requirements.txt`) and Graphviz (section 6).
 
 The FLUKA output files are **not** part of the repository.
 
@@ -291,7 +303,62 @@ with `job.sh`) and `lib` is the whole `lib/` folder (`MyLib.py`, `StreamlitLib.p
 
 ---
 
-## 6. Troubleshooting
+## 6. Documentation (`docs/`)
+
+`docs/` contains the **Sphinx** documentation of the scientific library: the description of the analysis pipeline,
+the call graphs of the main entry points and the reference of every function of `lib/MyLib.py`, written from its
+docstrings. The site is built and published automatically on GitHub Pages (theme Furo): each push on `main` rebuilds
+it, there is nothing to upload by hand. The address is shown in *Settings -> Pages* of the GitHub repository
+(usually `https://<user>.github.io/MCSstuff/`).
+
+```
+docs/
+├── conf.py              Sphinx configuration: project name, extensions, Furo theme, modules to mock
+├── index.rst            home page and table of contents
+├── reference.rst        reference of the functions of MyLib.py (autodoc, same order as in the file)
+├── make_overview.py     generates overview.rst and _static/pipeline.png (generated, not versioned)
+├── make_callgraphs.py   generates callgraphs.rst and _static/callgraphs/ (generated, not versioned)
+├── requirements.txt     sphinx, furo and the packages imported by MyLib.py
+├── Makefile, make.bat   shortcuts for the build (make html)
+├── _static/, _templates/  static files and templates of the site
+└── _build/              output of the build (generated, not versioned)
+```
+
+| File | What it does |
+|---|---|
+| `conf.py` | Adds the repository root to the Python path, so that Sphinx can import `lib.MyLib`. Enables `autodoc`, `napoleon` (reads the `Args:` and `Returns:` sections of the docstrings), `autosummary` and `viewcode` (link to the source code). The modules that are not needed to read the code (`streamlit`, `ipywidgets`, `IPython`, `landaupy`, `plotly`, `skimage`) are *mocked*, so they do not have to be installed to build the documentation |
+| `index.rst`, `reference.rst` | Hand-written pages |
+| `make_overview.py`, `make_callgraphs.py` | Scripts that create `overview.rst`, `callgraphs.rst` and their figures from the code. Run them **before** Sphinx; the generated files are in `.gitignore` |
+| `requirements.txt` | Packages installed by the workflow. If you add an import to `MyLib.py` that is not mocked in `conf.py`, add the package here too |
+
+**Build the documentation on your computer** (from the repository root; Graphviz is needed by `make_callgraphs.py`,
+`brew install graphviz` or `sudo port install graphviz`):
+
+```bash
+pip install -r docs/requirements.txt
+cd docs
+python make_overview.py
+python make_callgraphs.py
+python -m sphinx -b html . _build/html
+open _build/html/index.html
+```
+
+If the page does not change after an edit, delete `docs/_build` and build again with `python -m sphinx -E -b html . _build/html`.
+
+**Publication.** The workflow `.github/workflows/docs.yml` installs Graphviz and the packages of
+`docs/requirements.txt`, runs the two scripts, builds the HTML and publishes it. It starts at every push on `main` and
+can be started by hand from the *Actions* tab (*Documentation -> Run workflow*). It needs *Settings -> Pages -> Source*
+set to **GitHub Actions**. If it fails, open the red run and read the log of the step marked with the red cross: the
+most frequent causes are a package missing from `docs/requirements.txt` (`ModuleNotFoundError`) or a theme in `conf.py`
+that is not listed in `requirements.txt`.
+
+**Writing good documentation.** The reference is only as good as the docstrings: write for every function a short
+description and the sections `Args:` and `Returns:` (Google style), as in the rest of `MyLib.py`. To change the look
+of the site change `html_theme` in `conf.py` (and the package in `requirements.txt`).
+
+---
+
+## 7. Troubleshooting
 
 | Message | Cause and solution |
 |---|---|
@@ -304,5 +371,7 @@ with `job.sh`) and `lib` is the whole `lib/` folder (`MyLib.py`, `StreamlitLib.p
 | `OUTPUT_FOLDER gia usata per parametri diversi` (`tools/RunMe.sh`) | The folder contains a scan with other parameters: choose a new `OUTPUT_FOLDER` |
 | `Run incompleto in ...` / `Run gia completati ...` (`tools/RunMe.sh`) | A run was interrupted (check its logs and archive the folder) / the runs are complete: use `--resume` or a new folder |
 | `Non trovato o non eseguibile: .../rfluka` (`tools/RunMe.sh`) | `FLUPRO` or `FLUKAexe` is wrong for this machine |
+| `Theme error: no theme named 'furo' found` (documentation build) | `furo` is missing from `docs/requirements.txt` (or `html_theme` in `docs/conf.py` names a theme that is not installed) |
+| `Graphviz not found` (`docs/make_callgraphs.py`) | Install Graphviz (`brew install graphviz`) and run the script again |
 
 More messages and the explanation of every parameter are in [`templates/README.md`](templates/README.md).
