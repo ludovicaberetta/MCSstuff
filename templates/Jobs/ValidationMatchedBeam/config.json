@@ -1,0 +1,32 @@
+{
+  "_help": {
+    "output_dir": "Folder where all the results are saved (created if it does not exist). Choose any path.",
+    "particle_type": "'carbon ion' or 'proton'. Loads the default parameters of that beam.",
+    "file": "Path of the simulation output file (matched-beam run, all scoring surfaces in one file).",
+    "energy_level": "'minimum' or 'maximum' calibrated beam preset; it sets the kinetic energy and the default scatterer table.",
+    "scatterer_table": "'default' (table of the preset), or the path of a .csv file, or a list of rows. Columns: component, name, kind, z_mm, z_start_mm, z_end_mm, sigma_xp, sigma_yp. kind: 'point' or 'distributed_total' (sigma in mrad), 'distributed_rate' (mrad/sqrt(mm)).",
+    "parameters": "Only the parameters that differ from the preset defaults. selected_scatterers: components present in the simulation (vacuum_window, nozzle, air, ripple_filters). cleaning_cut_mode: 'ellipse', 'theta' or 'angle_percentile'. tolerance [cm]; positions_scoring [cm]; FWHM_0_x/FWHM_0_y [mm]; twiss_alpha_x/y, twiss_beta_x/y [m], twiss_emittance_x/y [mm mrad] at twiss_reference_z_mm; z0 [mm]; z = charge number."
+  },
+  "file": "path/to/simulation_fort.22",
+  "output_dir": "path/to/results_simulations",
+  "particle_type": "carbon ion",
+  "energy_level": "maximum",
+  "scatterer_table": "default",
+  "parameters": {
+    "ripple_filters": false,
+    "cleaning_cut_mode": "ellipse",
+    "ellipse_peak_fraction": 0.001,
+    "tolerance": 0.5,
+    "positions_scoring": [
+      -96.0,
+      -60.0,
+      0.0,
+      100.0
+    ],
+    "selected_scatterers": [
+      "vacuum_window",
+      "nozzle",
+      "air"
+    ]
+  }
+}
