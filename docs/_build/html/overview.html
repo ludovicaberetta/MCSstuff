@@ -1,0 +1,1095 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Call graphs" href="callgraphs.html"><link rel="prev" title="MCSstuff: library documentation" href="index.html">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 -->
+        <title>Schematic of the library - MCSstuff documentation</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">MCSstuff documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">MCSstuff documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <ul class="current">
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Schematic of the library</a></li>
+<li class="toctree-l1"><a class="reference internal" href="callgraphs.html">Call graphs</a></li>
+<li class="toctree-l1"><a class="reference internal" href="reference.html">Reference of MyLib.py</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="_sources/overview.rst.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="schematic-of-the-library">
+<h1>Schematic of the library<a class="headerlink" href="#schematic-of-the-library" title="Link to this heading">¶</a></h1>
+<p>The figure shows the typical flow of an analysis; below, the functions of <code class="docutils literal notranslate"><span class="pre">MyLib.py</span></code> are listed
+<strong>section by section</strong> (the same sections as in the file) with the first line of their description.
+Click on a name to open the full documentation (arguments and return value) in the reference.
+The graphs of which function calls which are in <a class="reference internal" href="callgraphs.html"><span class="doc">Call graphs</span></a>.</p>
+<a class="reference internal image-reference" href="_images/pipeline.png"><img alt="Flow of the analysis and sections of MyLib.py" src="_images/pipeline.png" style="width: 100%;" />
+</a>
+<section id="functions-for-the-pre-processing">
+<h2>1. Functions for the pre-processing<a class="headerlink" href="#functions-for-the-pre-processing" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.load_data" title="lib.MyLib.load_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">load_data</span></code></a>(filepath, column_names)</p></td>
+<td><p>Read a whitespace-separated simulation output file into a DataFrame with the given column names.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.conversion" title="lib.MyLib.conversion"><code class="xref py py-obj docutils literal notranslate"><span class="pre">conversion</span></code></a>(df, E_0)</p></td>
+<td><p>Convert raw simulation columns to analysis units: direction cosines to x' / y' / theta [mrad], positions cm -&gt; mm, energies and momenta GeV -&gt; MeV, and add <cite>delta energy</cite> (energy loss with respect to E_0).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.assign_scoring_surface" title="lib.MyLib.assign_scoring_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">assign_scoring_surface</span></code></a>(df, positions, tolerance)</p></td>
+<td><p>Assign each row to the nominal scoring surface; rows within <cite>tolerance</cite> of a surface are snapped to it and reported.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_sequential_particles" title="lib.MyLib.build_sequential_particles"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_sequential_particles</span></code></a>(df, label, ...)</p></td>
+<td><p>Rebuild particle identities: a particle is kept only if its rows visit the scoring surfaces exactly in the order given by <cite>positions_scoring</cite>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.beam_parameters" title="lib.MyLib.beam_parameters"><code class="xref py py-obj docutils literal notranslate"><span class="pre">beam_parameters</span></code></a>(df, col_space, col_angle)</p></td>
+<td><p>Compute emittance and Twiss parameters of one phase-space plane from the covariance of the sample.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.get_clean_data" title="lib.MyLib.get_clean_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_clean_data</span></code></a>(df, column)</p></td>
+<td><p>Extract the finite numeric values of one DataFrame column.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.calculate_variations" title="lib.MyLib.calculate_variations"><code class="xref py py-obj docutils literal notranslate"><span class="pre">calculate_variations</span></code></a>(df, z_position, label)</p></td>
+<td><p>Per-particle variation of x', y', energy loss and theta with respect to the previous scoring surface (for the first surface, the values themselves), matching particles by <cite>particle_id</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.reconstruct_optics_from_full_covariance" title="lib.MyLib.reconstruct_optics_from_full_covariance"><code class="xref py py-obj docutils literal notranslate"><span class="pre">reconstruct_optics_from_full_covariance</span></code></a>(df, ...)</p></td>
+<td><p>Reconstruct the source optics from the full covariance matrices at the scoring surfaces and the scatterer models.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="helpers-fot-the-histograms-construction">
+<h2>2. Helpers fot the histograms construction<a class="headerlink" href="#helpers-fot-the-histograms-construction" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.make_auto_binning_from_dataframe" title="lib.MyLib.make_auto_binning_from_dataframe"><code class="xref py py-obj docutils literal notranslate"><span class="pre">make_auto_binning_from_dataframe</span></code></a>(df, column, *)</p></td>
+<td><p>Build a standardized automatic histogram binning: robust percentile range with padding (expanded to include all finite data) and Freedman-Diaconis bin width clipped to [min_bins, max_bins].</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.histogram_from_data" title="lib.MyLib.histogram_from_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">histogram_from_data</span></code></a>(data, binning)</p></td>
+<td><p>Histogram an array using an already prepared binning.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.histogram_from_df" title="lib.MyLib.histogram_from_df"><code class="xref py py-obj docutils literal notranslate"><span class="pre">histogram_from_df</span></code></a>(df, column[, binning])</p></td>
+<td><p>Build the binning (if not supplied) and the histogram of one DataFrame column; the same data are used for range, histogram and every later fit.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="fit-functions">
+<h2>3. Fit functions<a class="headerlink" href="#fit-functions" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_model_counts" title="lib.MyLib.gaussian_model_counts"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_model_counts</span></code></a>(x, N_eff, mu, sigma, ...)</p></td>
+<td><p>Gaussian model in counts per bin: baseline + N_eff * pdf * bin_width.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_model" title="lib.MyLib.gaussian_model"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_model</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Fit a Gaussian (optionally with a constant baseline) to the histogram of a column by least squares on the counts.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_curve" title="lib.MyLib.gaussian_curve"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_curve</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Public wrapper of <cite>gaussian_model</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.langau_curve" title="lib.MyLib.langau_curve"><code class="xref py py-obj docutils literal notranslate"><span class="pre">langau_curve</span></code></a>(df, column[, x_scale_factor, ...])</p></td>
+<td><p>Fit a Landau-Gaussian convolution (Langau) to the histogram of a column; the fit works in a scaled coordinate and results are converted back to physical units.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.mask_theta" title="lib.MyLib.mask_theta"><code class="xref py py-obj docutils literal notranslate"><span class="pre">mask_theta</span></code></a>(theta, amplitude, tail_amplitude, ...)</p></td>
+<td><p>Model of the theta distribution: Gaussian-like core below <cite>cut1</cite> and a Rutherford-like 1/theta^4 tail above <cite>cut2</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.theta_model" title="lib.MyLib.theta_model"><code class="xref py py-obj docutils literal notranslate"><span class="pre">theta_model</span></code></a>(df, column[, binning, n_points])</p></td>
+<td><p>Fit the theta distribution with a core plus a Rutherford-like tail.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.fit_theta" title="lib.MyLib.fit_theta"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fit_theta</span></code></a>(df, column[, binning, n_points])</p></td>
+<td><p>Public wrapper of <cite>theta_model</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.triangular_symmetric_curve" title="lib.MyLib.triangular_symmetric_curve"><code class="xref py py-obj docutils literal notranslate"><span class="pre">triangular_symmetric_curve</span></code></a>(df, column[, ...])</p></td>
+<td><p>Fit a symmetric triangular model to the histogram of a column.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.get_histogram_and_fit" title="lib.MyLib.get_histogram_and_fit"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_histogram_and_fit</span></code></a>(surface_df, column, ...)</p></td>
+<td><p>Build the histogram of one variable and apply the requested fit (<cite>fit_kind</cite>), if any.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.energy_fit_function_for_surface" title="lib.MyLib.energy_fit_function_for_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">energy_fit_function_for_surface</span></code></a>(z_position, ...)</p></td>
+<td><p>Choose the energy-loss fit for a surface: Landau-Gaussian (<cite>langau_curve</cite>) without ripple filters or at the first surface, symmetric triangular otherwise.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.energy_fit_function_for_surface_diff" title="lib.MyLib.energy_fit_function_for_surface_diff"><code class="xref py py-obj docutils literal notranslate"><span class="pre">energy_fit_function_for_surface_diff</span></code></a>(...)</p></td>
+<td><p>Same choice as <cite>energy_fit_function_for_surface</cite>, used for the energy-loss variation between surfaces.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="helpers-for-the-3d-plots-and-twiss-parameters-analysis">
+<h2>4. Helpers for the 3D plots and Twiss parameters analysis<a class="headerlink" href="#helpers-for-the-3d-plots-and-twiss-parameters-analysis" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.compute_kde_surface" title="lib.MyLib.compute_kde_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">compute_kde_surface</span></code></a>(x, y, xlim, ylim[, gridsize])</p></td>
+<td><p>Gaussian-KDE density evaluated on a regular grid.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_ellipse_residuals" title="lib.MyLib.twiss_ellipse_residuals"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_ellipse_residuals</span></code></a>(params, x, xp)</p></td>
+<td><p>Residuals of the Twiss ellipse equation gamma x^2 + 2 alpha x x' + beta x'^2 - epsilon.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.fit_twiss_snyder_global" title="lib.MyLib.fit_twiss_snyder_global"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fit_twiss_snyder_global</span></code></a>(x, xp[, p0, center_data])</p></td>
+<td><p>Fit a Twiss ellipse to a phase-space point cloud (Courant-Snyder parametrisation).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.contour_area" title="lib.MyLib.contour_area"><code class="xref py py-obj docutils literal notranslate"><span class="pre">contour_area</span></code></a>(contour)</p></td>
+<td><p>Area of a closed contour (shoelace formula).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_from_phase_space_data" title="lib.MyLib.twiss_from_phase_space_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_from_phase_space_data</span></code></a>(x, xp[, center_data])</p></td>
+<td><p>Compute Twiss parameters directly from the particles in a phase-space region.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.apply_twiss_ellipse_mask" title="lib.MyLib.apply_twiss_ellipse_mask"><code class="xref py py-obj docutils literal notranslate"><span class="pre">apply_twiss_ellipse_mask</span></code></a>(x, xp, alpha, beta, ...)</p></td>
+<td><p>Boolean mask of the points inside a Twiss ellipse scaled by <cite>level</cite>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_statistics_after_ellipse_cut" title="lib.MyLib.twiss_statistics_after_ellipse_cut"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_statistics_after_ellipse_cut</span></code></a>(x, xp, ...)</p></td>
+<td><p>Cut a point cloud with a Twiss ellipse and compute the Twiss parameters of the remaining particles.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-1d-2d-and-3d-plots">
+<h2>5. Functions for 1D, 2D and 3D plots<a class="headerlink" href="#functions-for-1d-2d-and-3d-plots" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.histogram_limits_for_surface" title="lib.MyLib.histogram_limits_for_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">histogram_limits_for_surface</span></code></a>(...[, padding_frac])</p></td>
+<td><p>Compute common axis limits for all histograms of one scoring surface (masked, filtered and cut data) with relative padding.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_histograms_surface" title="lib.MyLib.plot_histograms_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_histograms_surface</span></code></a>(surface_df_masked, ...)</p></td>
+<td><p>Plot all histograms and fits of one scoring surface (x, y, x', y', theta, energy loss) for masked/filtered data, optionally with bar-of-charge fits.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_histogram_frames" title="lib.MyLib.build_histogram_frames"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_histogram_frames</span></code></a>(stored_surface_plots, ...)</p></td>
+<td><p>Render the stored surface plots as PNG frames for a slider.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.show_surface_plots_slider" title="lib.MyLib.show_surface_plots_slider"><code class="xref py py-obj docutils literal notranslate"><span class="pre">show_surface_plots_slider</span></code></a>(...[, show])</p></td>
+<td><p>Show the per-surface histogram plots with an interactive slider (notebook widgets).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.get_density_colors" title="lib.MyLib.get_density_colors"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_density_colors</span></code></a>(x, y)</p></td>
+<td><p>Subsample a point cloud and compute a Gaussian-KDE density per point, for colour-coded scatter plots.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.set_zoom_limits" title="lib.MyLib.set_zoom_limits"><code class="xref py py-obj docutils literal notranslate"><span class="pre">set_zoom_limits</span></code></a>(ax_ins, x, y, zoom_frac)</p></td>
+<td><p>Set the limits of an inset axis around the data according to the zoom fraction.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_distribution" title="lib.MyLib.plot_distribution"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_distribution</span></code></a>(surface_df_original, ...)</p></td>
+<td><p>Plot the phase-space distributions (x-x', y-y') of one scoring surface, original versus filtered data.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_distribution_frames" title="lib.MyLib.build_distribution_frames"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_distribution_frames</span></code></a>(...)</p></td>
+<td><p>Render the stored distribution plots as PNG frames for a slider.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.show_distribution_slider" title="lib.MyLib.show_distribution_slider"><code class="xref py py-obj docutils literal notranslate"><span class="pre">show_distribution_slider</span></code></a>(...[, show])</p></td>
+<td><p>Show the distribution plots with an interactive slider.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_phase_space_3d_plotly" title="lib.MyLib.build_phase_space_3d_plotly"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_phase_space_3d_plotly</span></code></a>(df, zpos[, ...])</p></td>
+<td><p>Build a 3D (x, x', density) Plotly figure of the phase space, with Twiss ellipse information.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.show_phase_space_3d_plotly_slider" title="lib.MyLib.show_phase_space_3d_plotly_slider"><code class="xref py py-obj docutils literal notranslate"><span class="pre">show_phase_space_3d_plotly_slider</span></code></a>(...[, ...])</p></td>
+<td><p>Show the 3D phase-space Plotly figures with a slider over scoring surfaces.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_evolution_fit" title="lib.MyLib.plot_evolution_fit"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_evolution_fit</span></code></a>(result_list_original, ...)</p></td>
+<td><p>Plot the evolution of the fit parameters versus scoring-surface position for original, filtered and masked results.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_from_different_cuts" title="lib.MyLib.twiss_from_different_cuts"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_from_different_cuts</span></code></a>(df_original[, ...])</p></td>
+<td><p>Compute Twiss parameters after KDE-based elliptical cuts at several density levels, for every scoring surface and both planes.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_one_surface_twiss_evolution" title="lib.MyLib.plot_one_surface_twiss_evolution"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_one_surface_twiss_evolution</span></code></a>(...[, ...])</p></td>
+<td><p>Plot alpha, beta, gamma and emittance at one scoring surface versus KDE cut percentage (cuts versus reference statistics, both planes).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_twiss_fit_frames" title="lib.MyLib.build_twiss_fit_frames"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_twiss_fit_frames</span></code></a>(statistics_reference, ...)</p></td>
+<td><p>Build one PNG frame per scoring surface with the Twiss-versus-cut curves.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_evolution_twiss_fit" title="lib.MyLib.plot_evolution_twiss_fit"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_evolution_twiss_fit</span></code></a>(...[, show])</p></td>
+<td><p>Interactive slider showing the Twiss parameters from the different cuts compared to the reference statistics, one surface at a time.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_comparison_twiss_parameters" title="lib.MyLib.plot_comparison_twiss_parameters"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_comparison_twiss_parameters</span></code></a>(...[, ...])</p></td>
+<td><p>Compare Twiss parameters along the scoring surfaces: reference statistics (solid) versus the KDE cut selected by <cite>target_suffix</cite> (dashed).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_comparison" title="lib.MyLib.plot_comparison"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_comparison</span></code></a>(results_masked_vacuum, ...)</p></td>
+<td><p>Compare vacuum and air along the scoring surfaces: means and sigmas of x, y, x', y' for masked and original data.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_ellipse_points" title="lib.MyLib.twiss_ellipse_points"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_ellipse_points</span></code></a>(alpha, beta, epsilon[, ...])</p></td>
+<td><p>Points of a Twiss ellipse, for plotting.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.get_twiss_level_result" title="lib.MyLib.get_twiss_level_result"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_twiss_level_result</span></code></a>(surface_twiss_results)</p></td>
+<td><p>Select, among the per-surface Twiss results, the entry that matches the target level label.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_twiss_ellipse_comparison" title="lib.MyLib.plot_twiss_ellipse_comparison"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_twiss_ellipse_comparison</span></code></a>(stats_surface, ...)</p></td>
+<td><p>Compare the statistical Twiss ellipse with the ellipses fitted at the KDE level at one surface.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_twiss_ellipse_comparison_frames" title="lib.MyLib.build_twiss_ellipse_comparison_frames"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_twiss_ellipse_comparison_frames</span></code></a>(...[, ...])</p></td>
+<td><p>Build the PNG frames for the ellipse-comparison slider.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.show_twiss_ellipse_comparison_slider" title="lib.MyLib.show_twiss_ellipse_comparison_slider"><code class="xref py py-obj docutils literal notranslate"><span class="pre">show_twiss_ellipse_comparison_slider</span></code></a>(...[, ...])</p></td>
+<td><p>Interactive ellipse-comparison slider across the scoring surfaces.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-cuts">
+<h2>7. Functions for cuts<a class="headerlink" href="#functions-for-cuts" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.estimate_center_cov" title="lib.MyLib.estimate_center_cov"><code class="xref py py-obj docutils literal notranslate"><span class="pre">estimate_center_cov</span></code></a>(vf[, robust, ...])</p></td>
+<td><p>Estimate centre and covariance of a 2D sample, robustly (Minimum Covariance Determinant) when scikit-learn is available.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ellipse_cut" title="lib.MyLib.ellipse_cut"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ellipse_cut</span></code></a>(df, pairs, peak_fraction[, ...])</p></td>
+<td><p>Row-wise elliptical cut: a particle is kept only if it lies inside every requested phase-space ellipse (e.g. x-x' and y-y').</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.independent_attribute_populations" title="lib.MyLib.independent_attribute_populations"><code class="xref py py-obj docutils literal notranslate"><span class="pre">independent_attribute_populations</span></code></a>(df, *[, ...])</p></td>
+<td><p>Independent marginal percentile cuts per scoring surface (never an intersection) for x', y', theta and energy loss.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.apply_dataset_cleaning_cut" title="lib.MyLib.apply_dataset_cleaning_cut"><code class="xref py py-obj docutils literal notranslate"><span class="pre">apply_dataset_cleaning_cut</span></code></a>(df[, cut_mode, ...])</p></td>
+<td><p>Apply the selected cleaning cut: ellipse (row-wise), theta percentile or independent angle/energy percentile cuts.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.percentile_cut" title="lib.MyLib.percentile_cut"><code class="xref py py-obj docutils literal notranslate"><span class="pre">percentile_cut</span></code></a>(percentile_ranges, df, cols)</p></td>
+<td><p>Apply percentile ranges to the selected columns.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-surfaces-analysis">
+<h2>8. Functions for surfaces analysis<a class="headerlink" href="#functions-for-surfaces-analysis" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.analyze_surface_masked" title="lib.MyLib.analyze_surface_masked"><code class="xref py py-obj docutils literal notranslate"><span class="pre">analyze_surface_masked</span></code></a>(df_masked, ...)</p></td>
+<td><p>Perform all fits and variation analysis of one scoring surface using only the masked data.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.analyze_surface_orig" title="lib.MyLib.analyze_surface_orig"><code class="xref py py-obj docutils literal notranslate"><span class="pre">analyze_surface_orig</span></code></a>(df_original, ...)</p></td>
+<td><p>Analyze one scoring surface from the original data (statistics and variations).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.analyze_surface_filt" title="lib.MyLib.analyze_surface_filt"><code class="xref py py-obj docutils literal notranslate"><span class="pre">analyze_surface_filt</span></code></a>(df, ...)</p></td>
+<td><p>Analyze one scoring surface from the filtered data, with respect to the original cut.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-full-dataset-analysis">
+<h2>9. Functions for full dataset analysis<a class="headerlink" href="#functions-for-full-dataset-analysis" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.analyze_dataset" title="lib.MyLib.analyze_dataset"><code class="xref py py-obj docutils literal notranslate"><span class="pre">analyze_dataset</span></code></a>(df_original, df_filtered, ...)</p></td>
+<td><p>Analyze all scoring surfaces of a dataset (original, filtered, cleaned/masked) with row-wise or independent marginal cleaning.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.generate_comparison_dataframe" title="lib.MyLib.generate_comparison_dataframe"><code class="xref py py-obj docutils literal notranslate"><span class="pre">generate_comparison_dataframe</span></code></a>(...)</p></td>
+<td><p>Build the table of standard deviations (x, y, x', y', theta, energy loss and their variations) along the scoring surfaces for vacuum and air.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.compute_all_stats" title="lib.MyLib.compute_all_stats"><code class="xref py py-obj docutils literal notranslate"><span class="pre">compute_all_stats</span></code></a>(dataframe_std, ripple_filters)</p></td>
+<td><p>From the vacuum/air standard-deviation table, compute in quadrature the angular contribution of window, nozzle and air for x' and y' (different treatment with ripple filters) and print the analysis.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="helpers-for-mathematical-methods">
+<h2>10. Helpers for mathematical methods<a class="headerlink" href="#helpers-for-mathematical-methods" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.normalize_pdf" title="lib.MyLib.normalize_pdf"><code class="xref py py-obj docutils literal notranslate"><span class="pre">normalize_pdf</span></code></a>(pdf, x)</p></td>
+<td><p>Normalize a PDF to unit area on <cite>x</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.sigma_from_pdf_norm" title="lib.MyLib.sigma_from_pdf_norm"><code class="xref py py-obj docutils literal notranslate"><span class="pre">sigma_from_pdf_norm</span></code></a>(x, pdf)</p></td>
+<td><p>Standard deviation of a normalized PDF (second moment).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.measure_sigma" title="lib.MyLib.measure_sigma"><code class="xref py py-obj docutils literal notranslate"><span class="pre">measure_sigma</span></code></a>(x, pdf[, method, fit_window])</p></td>
+<td><p>Measure the width of a PDF: Gaussian fit of the core (<cite>method='fit'</cite>) or standard deviation of the whole PDF (<cite>method='moment'</cite>).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.fit_sigma_from_sampled_pdf" title="lib.MyLib.fit_sigma_from_sampled_pdf"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fit_sigma_from_sampled_pdf</span></code></a>(x, pdf)</p></td>
+<td><p>Estimate sigma of a sampled PDF by Gaussian fit.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_air_segments" title="lib.MyLib.build_air_segments"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_air_segments</span></code></a>(sigma_air_permm, ...[, ...])</p></td>
+<td><p>Build the distributed air segments (z_start, z_end, sigma per sqrt(mm)) from window, nozzle and scoring positions.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_pdf_or_delta" title="lib.MyLib.gaussian_pdf_or_delta"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_pdf_or_delta</span></code></a>(xbin, sigma)</p></td>
+<td><p>Normalized Gaussian PDF on <cite>xbin</cite>, or a delta-like PDF when sigma is zero.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.distributed_scattering_moments" title="lib.MyLib.distributed_scattering_moments"><code class="xref py py-obj docutils literal notranslate"><span class="pre">distributed_scattering_moments</span></code></a>(z_current, ...)</p></td>
+<td><p>Second moments (var x, cov x-theta, var theta) accumulated by distributed scattering up to <cite>z_current</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.subdivide_air_segments" title="lib.MyLib.subdivide_air_segments"><code class="xref py py-obj docutils literal notranslate"><span class="pre">subdivide_air_segments</span></code></a>(air_segments[, dz])</p></td>
+<td><p>Split air segments into sub-segments of at most <cite>dz</cite> for finer propagation.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_measured_space_pdfs" title="lib.MyLib.build_measured_space_pdfs"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_measured_space_pdfs</span></code></a>(xbin, sigma_meas_space)</p></td>
+<td><p>Normalized Gaussian PDFs from the measured sigmas; the sequence includes the source plus every scoring surface.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_thin_scatterers" title="lib.MyLib.build_thin_scatterers"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_thin_scatterers</span></code></a>(z_window, sigma_window)</p></td>
+<td><p>Convert window parameters to thin-scatterer kicks.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_distributed_segment_from_total_sigma" title="lib.MyLib.build_distributed_segment_from_total_sigma"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_distributed_segment_from_total_sigma</span></code></a>(...)</p></td>
+<td><p>Convert a total angular sigma [mrad] over a segment into a uniformly distributed segment.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="helpers-specific-for-deconvolution">
+<h2>11. Helpers specific for deconvolution<a class="headerlink" href="#helpers-specific-for-deconvolution" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.wiener_deconvolution_fixed_lambda" title="lib.MyLib.wiener_deconvolution_fixed_lambda"><code class="xref py py-obj docutils literal notranslate"><span class="pre">wiener_deconvolution_fixed_lambda</span></code></a>(signal, ...)</p></td>
+<td><p>Wiener deconvolution of <cite>signal</cite> by <cite>kernel</cite> on a centred uniform grid with fixed regularization <cite>lambd</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.reconvolve_same_grid" title="lib.MyLib.reconvolve_same_grid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">reconvolve_same_grid</span></code></a>(pdf, kernel, xgrid)</p></td>
+<td><p>Linear convolution of two PDFs sampled on the same uniform grid, h(x) = integral f(u) k(x-u) du, returned on the same grid.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_wiener_synthetic_test" title="lib.MyLib.run_wiener_synthetic_test"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_wiener_synthetic_test</span></code></a>(xgrid[, ...])</p></td>
+<td><p>Synthetic validation of the convolution + Wiener-deconvolution pair on the grid used by the main analysis: a Gaussian intrinsic profile is convolved with a Gaussian kernel, deconvolved and reconvolved.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.validate_deconvolution_inputs" title="lib.MyLib.validate_deconvolution_inputs"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate_deconvolution_inputs</span></code></a>(signal, ...)</p></td>
+<td><p>Validate signal, kernel and grid for deconvolution (shapes, finiteness, uniform spacing).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.relative_forward_error" title="lib.MyLib.relative_forward_error"><code class="xref py py-obj docutils literal notranslate"><span class="pre">relative_forward_error</span></code></a>(measured_pdf, ...)</p></td>
+<td><p>Relative L2 error between the measured PDF and the reconvolved PDF.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.relative_curvature_penalty" title="lib.MyLib.relative_curvature_penalty"><code class="xref py py-obj docutils literal notranslate"><span class="pre">relative_curvature_penalty</span></code></a>(pdf, xgrid)</p></td>
+<td><p>Roughness penalty: normalized integral of the squared curvature of a PDF.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.deconvolution_forward_objective" title="lib.MyLib.deconvolution_forward_objective"><code class="xref py py-obj docutils literal notranslate"><span class="pre">deconvolution_forward_objective</span></code></a>(lambd, ...)</p></td>
+<td><p>Objective used to choose lambda: forward residual between the measured and reconvolved PDF (legacy weight arguments are kept for compatibility but unused).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.find_optimal_lambda_forward" title="lib.MyLib.find_optimal_lambda_forward"><code class="xref py py-obj docutils literal notranslate"><span class="pre">find_optimal_lambda_forward</span></code></a>(signal, kernel, ...)</p></td>
+<td><p>Select the Wiener lambda that minimizes only the forward residual, on a log grid refined iteratively.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.clean_data" title="lib.MyLib.clean_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">clean_data</span></code></a>(df, col)</p></td>
+<td><p>Return the finite numeric values of a DataFrame column.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="mathematical-methods">
+<h2>12. Mathematical methods<a class="headerlink" href="#mathematical-methods" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.deconvolve_wiener" title="lib.MyLib.deconvolve_wiener"><code class="xref py py-obj docutils literal notranslate"><span class="pre">deconvolve_wiener</span></code></a>(signal, kernel, xgrid[, ...])</p></td>
+<td><p>Wiener deconvolution with lambda chosen automatically (forward-residual criterion) or fixed (<cite>lambd=value, auto_lambda=False</cite>).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.deconvolutionFinal_with_air" title="lib.MyLib.deconvolutionFinal_with_air"><code class="xref py py-obj docutils literal notranslate"><span class="pre">deconvolutionFinal_with_air</span></code></a>(z_scatt, ...[, ...])</p></td>
+<td><p>Deconvolve the transverse spatial PDF at every scoring plane, accounting for point-like scattering kicks and distributed air segments.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.sumQuadProp_with_air" title="lib.MyLib.sumQuadProp_with_air"><code class="xref py py-obj docutils literal notranslate"><span class="pre">sumQuadProp_with_air</span></code></a>(z_scatt, ...[, ...])</p></td>
+<td><p>Forward propagation of the spatial sigma by sum in quadrature, including distributed air.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ConvFinal_with_air" title="lib.MyLib.ConvFinal_with_air"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ConvFinal_with_air</span></code></a>(z_scatt, ...[, air_segments])</p></td>
+<td><p>Forward propagation of the spatial PDF by convolution, with initial position-angle covariance and distributed air.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.state_space_propagation_with_air" title="lib.MyLib.state_space_propagation_with_air"><code class="xref py py-obj docutils literal notranslate"><span class="pre">state_space_propagation_with_air</span></code></a>(z_scatt, ...)</p></td>
+<td><p>Forward propagation in state space (position/angle covariance matrix) with point-like kicks and distributed air.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.diffQuad_prop_with_air" title="lib.MyLib.diffQuad_prop_with_air"><code class="xref py py-obj docutils literal notranslate"><span class="pre">diffQuad_prop_with_air</span></code></a>(z_scatt, ...[, ...])</p></td>
+<td><p>Inverse reconstruction by difference of squares, with distributed air.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.state_space_diffquad_prop_with_air" title="lib.MyLib.state_space_diffquad_prop_with_air"><code class="xref py py-obj docutils literal notranslate"><span class="pre">state_space_diffquad_prop_with_air</span></code></a>(z_scatt, ...)</p></td>
+<td><p>Inverse state-space reconstruction from measured sigmas/covariances, with distributed air.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-wet-analysis">
+<h2>13. Functions for WET analysis<a class="headerlink" href="#functions-for-wet-analysis" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.mean_energy_loss" title="lib.MyLib.mean_energy_loss"><code class="xref py py-obj docutils literal notranslate"><span class="pre">mean_energy_loss</span></code></a>(df, column)</p></td>
+<td><p>Arithmetic mean of the finite values of a column (equal weight per row).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.mean_energy_loss_at_surface" title="lib.MyLib.mean_energy_loss_at_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">mean_energy_loss_at_surface</span></code></a>(df_variations, ...)</p></td>
+<td><p>Mean differential energy loss (default column <cite>delta_energy</cite>) at one scoring surface; raises if the surface or finite values are missing.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.calc_equivalent_x" title="lib.MyLib.calc_equivalent_x"><code class="xref py py-obj docutils literal notranslate"><span class="pre">calc_equivalent_x</span></code></a>(angle_xp_mrad, ...[, ...])</p></td>
+<td><p>Equivalent water thickness from (1) multiple Coulomb scattering in x', y' and theta, (2) Landau most-probable energy loss and (3) Bethe-Bloch mean energy loss at fixed energy.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="helpers-for-the-final-runs">
+<h2>14. Helpers for the final runs<a class="headerlink" href="#helpers-for-the-final-runs" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_analysis" title="lib.MyLib.run_analysis"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_analysis</span></code></a>(results_masked_vacuum, ...[, ...])</p></td>
+<td><p>Vacuum-versus-air analysis at the scoring positions: prepends the source to the measured sigmas and runs direct and inverse methods (propagation, difference of squares, state space, deconvolution), with and without air, plus profile figures.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_air_methods" title="lib.MyLib.run_air_methods"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_air_methods</span></code></a>(z_kicks, sigma_kicks_angle, ...)</p></td>
+<td><p>Run all air-aware methods (propagation, convolution, difference of squares, state space, deconvolution) for one scatterer configuration.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_one_distributed_air_model" title="lib.MyLib.run_one_distributed_air_model"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_one_distributed_air_model</span></code></a>(stats_angle, ...)</p></td>
+<td><p>Run the air methods for one distributed-air model.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_analysis_with_air_unique_block" title="lib.MyLib.run_analysis_with_air_unique_block"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_analysis_with_air_unique_block</span></code></a>(...[, ...])</p></td>
+<td><p>Run the analysis with air treated as one block.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_analysis_with_air_small_components" title="lib.MyLib.run_analysis_with_air_small_components"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_analysis_with_air_small_components</span></code></a>(...)</p></td>
+<td><p>Run the analysis with air split into small components.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.make_global_analysis_grid" title="lib.MyLib.make_global_analysis_grid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">make_global_analysis_grid</span></code></a>(dataframes, columns)</p></td>
+<td><p>Create a uniform global grid for convolution/deconvolution from robust percentiles of several DataFrames; extreme outliers do not stretch the grid.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.refine_uniform_grid" title="lib.MyLib.refine_uniform_grid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">refine_uniform_grid</span></code></a>(grid, maximum_step)</p></td>
+<td><p>Refine a uniform grid keeping its ends until the step is below <cite>maximum_step</cite>; always returns an odd number of points.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_air_methods_simulations" title="lib.MyLib.run_air_methods_simulations"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_air_methods_simulations</span></code></a>(z_kicks, ...[, ...])</p></td>
+<td><p>Run direct and inverse propagation methods for the matched-beam simulations.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_analysis_simulations" title="lib.MyLib.run_analysis_simulations"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_analysis_simulations</span></code></a>(results_filtered, ...)</p></td>
+<td><p>Run the scatterer-model analysis for the matched-beam simulations.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.as_float_vector" title="lib.MyLib.as_float_vector"><code class="xref py py-obj docutils literal notranslate"><span class="pre">as_float_vector</span></code></a>(name, values)</p></td>
+<td><p>Convert to a non-empty 1D finite float array.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.validate_geometry_plot_inputs" title="lib.MyLib.validate_geometry_plot_inputs"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate_geometry_plot_inputs</span></code></a>(z_results_mm, ...)</p></td>
+<td><p>Check that all sigma series have the same length as z_results_mm.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_drift_sigma" title="lib.MyLib.twiss_drift_sigma"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_drift_sigma</span></code></a>(z_mm, alpha_ref, beta_ref, ...)</p></td>
+<td><p>Spatial sigma along a drift from reference Twiss parameters.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.scenario_label_for_plot" title="lib.MyLib.scenario_label_for_plot"><code class="xref py py-obj docutils literal notranslate"><span class="pre">scenario_label_for_plot</span></code></a>([...])</p></td>
+<td><p>Readable label from a Streamlit selection list or dict.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_inverse_beam_geometry" title="lib.MyLib.plot_inverse_beam_geometry"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_inverse_beam_geometry</span></code></a>(z_results_mm, ...)</p></td>
+<td><p>Plot simulation, theoretical Twiss drift and three inverse reconstructions of the beam geometry.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.get_beam_preset" title="lib.MyLib.get_beam_preset"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_beam_preset</span></code></a>(particle_type, energy_level)</p></td>
+<td><p>Return a copy of the calibrated beam preset (kinetic energy and scattering sigmas of window, nozzle and air) for a species and an energy level, after checking that it is complete.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.default_scatterer_table" title="lib.MyLib.default_scatterer_table"><code class="xref py py-obj docutils literal notranslate"><span class="pre">default_scatterer_table</span></code></a>(particle_type, ...)</p></td>
+<td><p>Default scatterer table of a beam preset: vacuum window (point), nozzle (distributed total) and the air before and after the nozzle (distributed rate), with the sigmas of the preset.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.scatterer_scenario_label" title="lib.MyLib.scatterer_scenario_label"><code class="xref py py-obj docutils literal notranslate"><span class="pre">scatterer_scenario_label</span></code></a>(selected_components)</p></td>
+<td><p>Readable label of the selected scatterer components, e.g. 'vacuum window + nozzle + air'.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.render_beam_preset_selector" title="lib.MyLib.render_beam_preset_selector"><code class="xref py py-obj docutils literal notranslate"><span class="pre">render_beam_preset_selector</span></code></a>(parameters, ...)</p></td>
+<td><p>Streamlit sidebar block to choose species and energy preset: loading a preset sets the rest energy, the charge, the kinetic energy and the default scatterer table once; the kinetic energy stays editable and a warning asks to verify the table if it differs from the preset.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.render_scattering_sigma_comparison" title="lib.MyLib.render_scattering_sigma_comparison"><code class="xref py py-obj docutils literal notranslate"><span class="pre">render_scattering_sigma_comparison</span></code></a>(result[, ...])</p></td>
+<td><p>Streamlit block that compares the configured scattering with the fitted Gaussian of the CT: figure, summary table, per-angle table, CSV/PNG downloads and the stored scatterer inputs.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-the-comparison-of-the-methods">
+<h2>15. Functions for the comparison of the methods<a class="headerlink" href="#functions-for-the-comparison-of-the-methods" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_comparison_of_dataframes" title="lib.MyLib.plot_comparison_of_dataframes"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_comparison_of_dataframes</span></code></a>(direct_df, ...)</p></td>
+<td><p>Plot a comparison of the direct and inverse method tables, including the with-air variants.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.plot_final_comparison_all_methods" title="lib.MyLib.plot_final_comparison_all_methods"><code class="xref py py-obj docutils literal notranslate"><span class="pre">plot_final_comparison_all_methods</span></code></a>(direct_df, ...)</p></td>
+<td><p>Final comparison plot of all methods.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_reconstruct_or_invalid" title="lib.MyLib.twiss_reconstruct_or_invalid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_reconstruct_or_invalid</span></code></a>(z_positions_mm, ...)</p></td>
+<td><p>Reconstruct Twiss from spatial sigmas, returning an explicit invalid result instead of raising.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.reconstruct_twiss_from_spatial_sigmas" title="lib.MyLib.reconstruct_twiss_from_spatial_sigmas"><code class="xref py py-obj docutils literal notranslate"><span class="pre">reconstruct_twiss_from_spatial_sigmas</span></code></a>(...[, ...])</p></td>
+<td><p>Reconstruct the source covariance and Twiss parameters from sigma_x(z) by fitting the drift law.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.as_1d_finite_array" title="lib.MyLib.as_1d_finite_array"><code class="xref py py-obj docutils literal notranslate"><span class="pre">as_1d_finite_array</span></code></a>(name, values)</p></td>
+<td><p>Validate and convert to a 1D finite array.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.theoretical_twiss_dict" title="lib.MyLib.theoretical_twiss_dict"><code class="xref py py-obj docutils literal notranslate"><span class="pre">theoretical_twiss_dict</span></code></a>(alpha, beta, emittance)</p></td>
+<td><p>Twiss/covariance dict from theoretical alpha, beta and emittance.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.read_multilevel_column" title="lib.MyLib.read_multilevel_column"><code class="xref py py-obj docutils literal notranslate"><span class="pre">read_multilevel_column</span></code></a>(dataframe, ...)</p></td>
+<td><p>Extract a column from MultiIndex or flattened column names.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_result_to_row" title="lib.MyLib.twiss_result_to_row"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_result_to_row</span></code></a>(scenario, plane, ...)</p></td>
+<td><p>Convert a Twiss result to a table row.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_emittance_reconstruction_comparison" title="lib.MyLib.build_emittance_reconstruction_comparison"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_emittance_reconstruction_comparison</span></code></a>(*, ...)</p></td>
+<td><p>Reconstruct the origin Twiss parameters from several sigma(z) scenarios (theory, measured, difference of squares, deconvolution, state space).</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-export">
+<h2>16. Functions for export<a class="headerlink" href="#functions-for-export" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.fig_to_png_bytes" title="lib.MyLib.fig_to_png_bytes"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fig_to_png_bytes</span></code></a>(fig)</p></td>
+<td><p>Render a Matplotlib figure to PNG bytes (used for Streamlit frames and sliders).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_scatterers_csv_export" title="lib.MyLib.build_scatterers_csv_export"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_scatterers_csv_export</span></code></a>(...)</p></td>
+<td><p>Encode the scatterer table as UTF-8 CSV bytes for download.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.svp_column" title="lib.MyLib.svp_column"><code class="xref py py-obj docutils literal notranslate"><span class="pre">svp_column</span></code></a>(table, group, quantity)</p></td>
+<td><p>Select a numeric column of a comparison table by group and quantity.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.svp_methods" title="lib.MyLib.svp_methods"><code class="xref py py-obj docutils literal notranslate"><span class="pre">svp_methods</span></code></a>(table[, inverse])</p></td>
+<td><p>Extract the forward-method sigma columns (x, y) from a table.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.svp_build_profile_figures" title="lib.MyLib.svp_build_profile_figures"><code class="xref py py-obj docutils literal notranslate"><span class="pre">svp_build_profile_figures</span></code></a>(surface_data, ...)</p></td>
+<td><p>Build forward-only spatial profile figures per scoring surface (histograms, Gaussian fits and forward sigma predictions).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.svp_build_validation" title="lib.MyLib.svp_build_validation"><code class="xref py py-obj docutils literal notranslate"><span class="pre">svp_build_validation</span></code></a>(surface_data, z_cm, ...)</p></td>
+<td><p>Build the validation figures: relative error, method comparison and signed dimensional error.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-intermediate-energies-analysis">
+<h2>17. Functions for intermediate energies analysis<a class="headerlink" href="#functions-for-intermediate-energies-analysis" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.validate_scatterer_table" title="lib.MyLib.validate_scatterer_table"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate_scatterer_table</span></code></a>(scatterer_table)</p></td>
+<td><p>Validate the scatterer table.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_selected_scatterer_model" title="lib.MyLib.build_selected_scatterer_model"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_selected_scatterer_model</span></code></a>(...)</p></td>
+<td><p>Build the scatterer model (point-like and distributed contributions) for a selection of components and one plane.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_models_for_both_planes" title="lib.MyLib.build_models_for_both_planes"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_models_for_both_planes</span></code></a>(...)</p></td>
+<td><p>Build scatterer models for both planes (x' and y').</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.configure_histogram_binning" title="lib.MyLib.configure_histogram_binning"><code class="xref py py-obj docutils literal notranslate"><span class="pre">configure_histogram_binning</span></code></a>(constant_parameters)</p></td>
+<td><p>Set the common number of histogram bins (module variable <cite>HISTOGRAM_N_BINS</cite>) from the parameters.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.load_data_light" title="lib.MyLib.load_data_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">load_data_light</span></code></a>(filepath, column_names[, nRows])</p></td>
+<td><p>Light-analysis version of <cite>load_data</cite>: reads a whitespace-separated simulation output file (.23 or .23.gz) into a DataFrame, optionally only the first rows.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.make_auto_binning_from_dataframe_light" title="lib.MyLib.make_auto_binning_from_dataframe_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">make_auto_binning_from_dataframe_light</span></code></a>(df, ...)</p></td>
+<td><p>Light-analysis version of <cite>make_auto_binning_from_dataframe</cite>: the number of bins is the common <cite>HISTOGRAM_N_BINS</cite> (set by <cite>configure_histogram_binning</cite>); the range is the robust percentile range plus padding, always widened to contain all finite data.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.histogram_from_df_light" title="lib.MyLib.histogram_from_df_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">histogram_from_df_light</span></code></a>(df, column[, binning])</p></td>
+<td><p>Build the binning (if not supplied) and the histogram of one DataFrame column; the same data are used for range, histogram and every later fit.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_model_light" title="lib.MyLib.gaussian_model_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_model_light</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Fit a Gaussian (optionally with a constant baseline) to the histogram of a column by least squares on the counts.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_curve_light" title="lib.MyLib.gaussian_curve_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_curve_light</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Public wrapper of <cite>gaussian_model</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.langau_curve_light" title="lib.MyLib.langau_curve_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">langau_curve_light</span></code></a>(df, column[, ...])</p></td>
+<td><p>Fit a Landau-Gaussian convolution (Langau) to the histogram of a column; the fit works in a scaled coordinate and results are converted back to physical units.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.theta_model_light" title="lib.MyLib.theta_model_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">theta_model_light</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Fit the theta distribution with a core plus a Rutherford-like tail.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.fit_theta_light" title="lib.MyLib.fit_theta_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fit_theta_light</span></code></a>(df, column[, binning, n_points])</p></td>
+<td><p>Public wrapper of <cite>theta_model</cite>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.triangular_symmetric_curve_light" title="lib.MyLib.triangular_symmetric_curve_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">triangular_symmetric_curve_light</span></code></a>(df, column)</p></td>
+<td><p>Fit a symmetric triangular model to the histogram of a column.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.energy_fit_function_for_surface_diff_light" title="lib.MyLib.energy_fit_function_for_surface_diff_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">energy_fit_function_for_surface_diff_light</span></code></a>(...)</p></td>
+<td><p>Same choice as <cite>energy_fit_function_for_surface</cite>, used for the energy-loss variation between surfaces.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.apply_dataset_cleaning_cut_light" title="lib.MyLib.apply_dataset_cleaning_cut_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">apply_dataset_cleaning_cut_light</span></code></a>(df[, ...])</p></td>
+<td><p>Light-analysis version of <cite>apply_dataset_cleaning_cut</cite>: applies exactly one cleaning cut.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_whole_scatterers_only" title="lib.MyLib.run_whole_scatterers_only"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_whole_scatterers_only</span></code></a>(file_vacuum, ...)</p></td>
+<td><p>Table-only analysis of one case: from the vacuum and air files it returns only the scatterers table (angular contributions, energy contributions and equivalent thicknesses of window, nozzle and the two air layers), without plots or the full run_whole pipeline.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-histograms-and-fits-of-the-bar-of-charge">
+<h2>18. Functions for histograms and fits of the bar of charge<a class="headerlink" href="#functions-for-histograms-and-fits-of-the-bar-of-charge" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.bar_gaussian_pdf" title="lib.MyLib.bar_gaussian_pdf"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bar_gaussian_pdf</span></code></a>(x, mu, a, b, sigma_g)</p></td>
+<td><p>PDF of mu + Uniform(-a, a) + Uniform(-b, b) + Gaussian(0, sigma_g); a and b are projected half-widths.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.fit_bar_gaussian_histogram" title="lib.MyLib.fit_bar_gaussian_histogram"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fit_bar_gaussian_histogram</span></code></a>(counts, edges[, ...])</p></td>
+<td><p>Unweighted histogram fit with the bar-Gaussian model (two uniforms plus a Gaussian, or one uniform if <cite>rectangular</cite>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.bar_fit_for_surface" title="lib.MyLib.bar_fit_for_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bar_fit_for_surface</span></code></a>(surface_df, column, *[, ...])</p></td>
+<td><p>Bar-Gaussian fit of one column of one surface.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.add_bar_metadata" title="lib.MyLib.add_bar_metadata"><code class="xref py py-obj docutils literal notranslate"><span class="pre">add_bar_metadata</span></code></a>(statistics, bar_fits, ...)</p></td>
+<td><p>Attach the bar-fit results to a statistics dict.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.analyze_surface_orig_bar" title="lib.MyLib.analyze_surface_orig_bar"><code class="xref py py-obj docutils literal notranslate"><span class="pre">analyze_surface_orig_bar</span></code></a>(df_original, ...[, ...])</p></td>
+<td><p>Bar-of-charge version of <cite>analyze_surface_orig</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.analyze_surface_filt_bar" title="lib.MyLib.analyze_surface_filt_bar"><code class="xref py py-obj docutils literal notranslate"><span class="pre">analyze_surface_filt_bar</span></code></a>(df, ...[, ...])</p></td>
+<td><p>Bar-of-charge version of <cite>analyze_surface_filt</cite>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.analyze_surface_masked_bar" title="lib.MyLib.analyze_surface_masked_bar"><code class="xref py py-obj docutils literal notranslate"><span class="pre">analyze_surface_masked_bar</span></code></a>(df_masked, ...[, ...])</p></td>
+<td><p>Bar-of-charge version of <cite>analyze_surface_masked</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.bar" title="lib.MyLib.bar"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bar</span></code></a>(df_original, df_filtered, label, ...[, ...])</p></td>
+<td><p>Analyze one dataset across all surfaces with bar-of-charge fits (same pipeline as <cite>analyze_dataset</cite>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.setup_dataset" title="lib.MyLib.setup_dataset"><code class="xref py py-obj docutils literal notranslate"><span class="pre">setup_dataset</span></code></a>(file_name, label, E_0, ...)</p></td>
+<td><p>Load a dataset file, convert units and assign scoring surfaces.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.bar_source_covariance" title="lib.MyLib.bar_source_covariance"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bar_source_covariance</span></code></a>(alpha, beta, ...)</p></td>
+<td><p>Effective covariance of a uniformly populated normalized rectangle (bar of charge) at a given phase.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.twiss_from_bar_covariance" title="lib.MyLib.twiss_from_bar_covariance"><code class="xref py py-obj docutils literal notranslate"><span class="pre">twiss_from_bar_covariance</span></code></a>(covariance)</p></td>
+<td><p>Twiss parameters from a bar covariance matrix.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions-for-ct">
+<h2>19. Functions for CT<a class="headerlink" href="#functions-for-ct" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.array" title="lib.MyLib.array"><code class="xref py py-obj docutils literal notranslate"><span class="pre">array</span></code></a>(series)</p></td>
+<td><p>Parse a numeric column that may use 'D' exponents into floats.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.library" title="lib.MyLib.library"><code class="xref py py-obj docutils literal notranslate"><span class="pre">library</span></code></a>(params, library_module)</p></td>
+<td><p>Resolve the library module (given, or imported by name).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.read_surface" title="lib.MyLib.read_surface"><code class="xref py py-obj docutils literal notranslate"><span class="pre">read_surface</span></code></a>(path, p)</p></td>
+<td><p>Read one scoring-surface file for the CT analysis.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.selection" title="lib.MyLib.selection"><code class="xref py py-obj docutils literal notranslate"><span class="pre">selection</span></code></a>(frame, p, plane, lib)</p></td>
+<td><p>Apply the CT particle selection/cut to a surface frame.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.grid" title="lib.MyLib.grid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">grid</span></code></a>(half, target_dt, quality)</p></td>
+<td><p>Uniform projection grid for a given half width and target step.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.histograms" title="lib.MyLib.histograms"><code class="xref py py-obj docutils literal notranslate"><span class="pre">histograms</span></code></a>(paths, coordinate, edges)</p></td>
+<td><p>Histogram the projections of several files (train and validation).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.reconvolve" title="lib.MyLib.reconvolve"><code class="xref py py-obj docutils literal notranslate"><span class="pre">reconvolve</span></code></a>(profile, dt, sigma)</p></td>
+<td><p>Convolve a profile with a Gaussian kernel via FFT.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_prepare_projection_phases" title="lib.MyLib.ct_prepare_projection_phases"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_prepare_projection_phases</span></code></a>(runs, params)</p></td>
+<td><p>Assign the reconstruction phases to the runs; optionally index the Gaussian y views with the x phase.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct3_fit_profile" title="lib.MyLib.ct3_fit_profile"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct3_fit_profile</span></code></a>(counts, edges, lib, params)</p></td>
+<td><p>Fit a profile with the bar-Gaussian model and return its Gaussian width.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct3_select_lambda" title="lib.MyLib.ct3_select_lambda"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct3_select_lambda</span></code></a>(train, validation, dt, ...)</p></td>
+<td><p>Choose the Wiener lambda on train/validation projections.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.tomography" title="lib.MyLib.tomography"><code class="xref py py-obj docutils literal notranslate"><span class="pre">tomography</span></code></a>(paths, ranges, scale, p, plane, lib)</p></td>
+<td><p>Three independent branches (measured, configured scattering, fitted Gaussian) of the same selected projections: profiles, sinograms and CT.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.frame" title="lib.MyLib.frame"><code class="xref py py-obj docutils literal notranslate"><span class="pre">frame</span></code></a>(value)</p></td>
+<td><p>Convert to DataFrame.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.align" title="lib.MyLib.align"><code class="xref py py-obj docutils literal notranslate"><span class="pre">align</span></code></a>(frame, angles, column)</p></td>
+<td><p>Align a column to a set of angles.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.vector" title="lib.MyLib.vector"><code class="xref py py-obj docutils literal notranslate"><span class="pre">vector</span></code></a>(values, angles, name)</p></td>
+<td><p>Broadcast or validate a vector with one value per angle.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.build_scattering_sigma_comparison" title="lib.MyLib.build_scattering_sigma_comparison"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_scattering_sigma_comparison</span></code></a>(result, *)</p></td>
+<td><p>Compare the stored CT scattering kernels with the stored fitted Gaussian widths.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_geometry" title="lib.MyLib.ct_geometry"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_geometry</span></code></a>(params, plane, phase)</p></td>
+<td><p>Scale in mm and projection angle of the normalized bar for a given phase.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_normalize" title="lib.MyLib.ct_normalize"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_normalize</span></code></a>(profile, dt)</p></td>
+<td><p>Normalize a profile to unit area.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_wiener" title="lib.MyLib.ct_wiener"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_wiener</span></code></a>(profile, dt, sigma, regularization)</p></td>
+<td><p>Wiener deconvolution of an unnormalized profile, with clipping/cropping and final normalization.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_inverse_radon" title="lib.MyLib.ct_inverse_radon"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_inverse_radon</span></code></a>(sinogram, angles, dt, params)</p></td>
+<td><p>Inverse Radon transform of a sinogram (filtered back projection).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_validate_scatterer_table" title="lib.MyLib.ct_validate_scatterer_table"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_validate_scatterer_table</span></code></a>(scatterer_table)</p></td>
+<td><p>Validate the CT scatterer table.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_scatterer_records" title="lib.MyLib.ct_scatterer_records"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_scatterer_records</span></code></a>(scatterer_table)</p></td>
+<td><p>Convert a scatterer table to a list of records.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_scattering_sigma" title="lib.MyLib.ct_scattering_sigma"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_scattering_sigma</span></code></a>(params, plane[, row])</p></td>
+<td><p>Spatial scattering sigma [mm] from the scatterer table only; an empty table gives zero.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_build_sigma_phase_table" title="lib.MyLib.ct_build_sigma_phase_table"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_build_sigma_phase_table</span></code></a>(result)</p></td>
+<td><p>Align the spatial sigmas to the manifest phases using the effective geometry diagnostics.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.ct_plot_sigma_vs_phase" title="lib.MyLib.ct_plot_sigma_vs_phase"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ct_plot_sigma_vs_phase</span></code></a>(result[, phase_axis])</p></td>
+<td><p>Two panels (x and y) of sigma versus phase; no new fits.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="run-whole">
+<h2>20. Run whole<a class="headerlink" href="#run-whole" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_whole" title="lib.MyLib.run_whole"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_whole</span></code></a>(file_vacuum, file_air, ...)</p></td>
+<td><p>Complete vacuum/air analysis pipeline of the parallel-beam case: loading, filtering, cleaning, histograms, phase space, Twiss, scatterer sigmas, direct/inverse methods and validation.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_whole_simulations" title="lib.MyLib.run_whole_simulations"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_whole_simulations</span></code></a>(file, constant_parameters)</p></td>
+<td><p>Complete matched-beam analysis pipeline with optics reconstruction.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_whole_bar_of_charge" title="lib.MyLib.run_whole_bar_of_charge"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_whole_bar_of_charge</span></code></a>(file, ...)</p></td>
+<td><p>Complete analysis for the bar-of-charge source.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_CT" title="lib.MyLib.run_CT"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_CT</span></code></a>(folder, runs, params[, ...])</p></td>
+<td><p>Tomography in both planes for bar or Gaussian sources: measured, configured-scattering and fitted-Gaussian branches.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.configure_histogram_binning" title="lib.MyLib.configure_histogram_binning"><code class="xref py py-obj docutils literal notranslate"><span class="pre">configure_histogram_binning</span></code></a>(constant_parameters)</p></td>
+<td><p>Set the common number of histogram bins (module variable <cite>HISTOGRAM_N_BINS</cite>) from the parameters.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.load_data_light" title="lib.MyLib.load_data_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">load_data_light</span></code></a>(filepath, column_names[, nRows])</p></td>
+<td><p>Light-analysis version of <cite>load_data</cite>: reads a whitespace-separated simulation output file (.23 or .23.gz) into a DataFrame, optionally only the first rows.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.make_auto_binning_from_dataframe_light" title="lib.MyLib.make_auto_binning_from_dataframe_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">make_auto_binning_from_dataframe_light</span></code></a>(df, ...)</p></td>
+<td><p>Light-analysis version of <cite>make_auto_binning_from_dataframe</cite>: the number of bins is the common <cite>HISTOGRAM_N_BINS</cite> (set by <cite>configure_histogram_binning</cite>); the range is the robust percentile range plus padding, always widened to contain all finite data.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.histogram_from_df_light" title="lib.MyLib.histogram_from_df_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">histogram_from_df_light</span></code></a>(df, column[, binning])</p></td>
+<td><p>Build the binning (if not supplied) and the histogram of one DataFrame column; the same data are used for range, histogram and every later fit.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_model_light" title="lib.MyLib.gaussian_model_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_model_light</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Fit a Gaussian (optionally with a constant baseline) to the histogram of a column by least squares on the counts.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.gaussian_curve_light" title="lib.MyLib.gaussian_curve_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">gaussian_curve_light</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Public wrapper of <cite>gaussian_model</cite>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.langau_curve_light" title="lib.MyLib.langau_curve_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">langau_curve_light</span></code></a>(df, column[, ...])</p></td>
+<td><p>Fit a Landau-Gaussian convolution (Langau) to the histogram of a column; the fit works in a scaled coordinate and results are converted back to physical units.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.theta_model_light" title="lib.MyLib.theta_model_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">theta_model_light</span></code></a>(df, column[, binning, ...])</p></td>
+<td><p>Fit the theta distribution with a core plus a Rutherford-like tail.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.fit_theta_light" title="lib.MyLib.fit_theta_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fit_theta_light</span></code></a>(df, column[, binning, n_points])</p></td>
+<td><p>Public wrapper of <cite>theta_model</cite>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.triangular_symmetric_curve_light" title="lib.MyLib.triangular_symmetric_curve_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">triangular_symmetric_curve_light</span></code></a>(df, column)</p></td>
+<td><p>Fit a symmetric triangular model to the histogram of a column.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.energy_fit_function_for_surface_diff_light" title="lib.MyLib.energy_fit_function_for_surface_diff_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">energy_fit_function_for_surface_diff_light</span></code></a>(...)</p></td>
+<td><p>Same choice as <cite>energy_fit_function_for_surface</cite>, used for the energy-loss variation between surfaces.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.apply_dataset_cleaning_cut_light" title="lib.MyLib.apply_dataset_cleaning_cut_light"><code class="xref py py-obj docutils literal notranslate"><span class="pre">apply_dataset_cleaning_cut_light</span></code></a>(df[, ...])</p></td>
+<td><p>Light-analysis version of <cite>apply_dataset_cleaning_cut</cite>: applies exactly one cleaning cut.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_whole_scatterers_only" title="lib.MyLib.run_whole_scatterers_only"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_whole_scatterers_only</span></code></a>(file_vacuum, ...)</p></td>
+<td><p>Table-only analysis of one case: from the vacuum and air files it returns only the scatterers table (angular contributions, energy contributions and equivalent thicknesses of window, nozzle and the two air layers), without plots or the full run_whole pipeline.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="reference.html#lib.MyLib.run_whole_all_energies" title="lib.MyLib.run_whole_all_energies"><code class="xref py py-obj docutils literal notranslate"><span class="pre">run_whole_all_energies</span></code></a>(root_dir, ...[, ...])</p></td>
+<td><p>Table-only batch over all energy cases (PROTON/p***mm and CARBON/c***mm folders): for each case and configuration it reads the FLUKA input and the vacuum/air outputs, runs <cite>run_whole_scatterers_only</cite> and concatenates the scatterers tables.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="callgraphs.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Call graphs</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="index.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Home</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, LudovicaBeretta
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Schematic of the library</a><ul>
+<li><a class="reference internal" href="#functions-for-the-pre-processing">1. Functions for the pre-processing</a></li>
+<li><a class="reference internal" href="#helpers-fot-the-histograms-construction">2. Helpers fot the histograms construction</a></li>
+<li><a class="reference internal" href="#fit-functions">3. Fit functions</a></li>
+<li><a class="reference internal" href="#helpers-for-the-3d-plots-and-twiss-parameters-analysis">4. Helpers for the 3D plots and Twiss parameters analysis</a></li>
+<li><a class="reference internal" href="#functions-for-1d-2d-and-3d-plots">5. Functions for 1D, 2D and 3D plots</a></li>
+<li><a class="reference internal" href="#functions-for-cuts">7. Functions for cuts</a></li>
+<li><a class="reference internal" href="#functions-for-surfaces-analysis">8. Functions for surfaces analysis</a></li>
+<li><a class="reference internal" href="#functions-for-full-dataset-analysis">9. Functions for full dataset analysis</a></li>
+<li><a class="reference internal" href="#helpers-for-mathematical-methods">10. Helpers for mathematical methods</a></li>
+<li><a class="reference internal" href="#helpers-specific-for-deconvolution">11. Helpers specific for deconvolution</a></li>
+<li><a class="reference internal" href="#mathematical-methods">12. Mathematical methods</a></li>
+<li><a class="reference internal" href="#functions-for-wet-analysis">13. Functions for WET analysis</a></li>
+<li><a class="reference internal" href="#helpers-for-the-final-runs">14. Helpers for the final runs</a></li>
+<li><a class="reference internal" href="#functions-for-the-comparison-of-the-methods">15. Functions for the comparison of the methods</a></li>
+<li><a class="reference internal" href="#functions-for-export">16. Functions for export</a></li>
+<li><a class="reference internal" href="#functions-for-intermediate-energies-analysis">17. Functions for intermediate energies analysis</a></li>
+<li><a class="reference internal" href="#functions-for-histograms-and-fits-of-the-bar-of-charge">18. Functions for histograms and fits of the bar of charge</a></li>
+<li><a class="reference internal" href="#functions-for-ct">19. Functions for CT</a></li>
+<li><a class="reference internal" href="#run-whole">20. Run whole</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>
