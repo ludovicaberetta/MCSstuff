@@ -115,9 +115,9 @@ All the physics and the data analysis, independent of the interfaces. The entry 
 
 Structure of the file (the same sections are listed at the top of `MyLib.py`):
 
-| Section | Content | 
-|---|---|---|
-| 0 | Imports and constants | |
+| Section | Content |
+|---|---|
+| 0 | Imports and constants |
 | 1 | Pre-processing | 
 | 2-3 | Histograms and fit functions | 
 | 4-6 | Twiss, KDE and plots (1D, 2D, 3D, evolution, ellipses) | 
@@ -153,7 +153,145 @@ an index) and `save_results_parallel`, `save_results_simulations`, `save_results
 
 ---
 
-## 5. Troubleshooting
+## 5. Tools (`tools/`)
+
+`tools/` does not contain analysis code. It contains what you need to **produce** the bar-of-charge simulations (one
+FLUKA run per phase) and to **run an analysis on the HTCondor cluster**. It is not needed to analyze simulations that
+already exist.
+
+```
+tools/
+├── RunMe.sh       generates and runs the FLUKA simulations of the bar of charge for many phases
+└── condor.sub     HTCondor submit file: one analysis job for each data folder
+```
+
+### 5.1 `RunMe.sh`: phase scan of the bar of charge
+
+The CT reconstruction needs the same simulation repeated with the bar rotated by different angles. `RunMe.sh` does it
+starting from **one** FLUKA input (`.inp`) that you already have: for every phase it writes a copy of the input in which
+only the phase of the horizontal plane is changed, runs FLUKA on it and collects the `fort.22` files together with the
+table of the phases, ready for the `BarOfCharge` job. Your original input is never modified.
+
+**What changes and what does not.** The script replaces only `WHAT(6)` (columns 61-70) of the **first** `SOURCE` card,
+the one of the horizontal plane. The second `SOURCE` card (vertical plane) must have `WHAT(6) = 0` and is left
+untouched: the vertical phase is fixed at zero. Materials, optics, energy, `START`, bar size and random seed are not
+changed.
+
+**Requirements.**
+
+- `python3` (only the standard library) and a FLUKA installation that contains `flutil/rfluka`.
+- The FLUKA executable you normally use for this simulation (`fluka.exe`, with your user routines).
+- An input in **fixed format** with exactly three `SOURCE` cards, marked `TWISS`, `&` and `&&` (columns 71-80), and no
+  `FREE` card. With a different format the script stops before doing anything (`Formato SOURCE diverso dal template
+  verificato` or `Formato FREE non supportato`).
+
+**Settings.** Edit only the block between the `MODIFICA QUI` lines at the top of the file:
+
+| Variable | Meaning | Default in the file |
+|---|---|---|
+| `INPUT_FILE` | The FLUKA input to use as template (full path, or a name in the folder of the script) | a C270 matched-beam input |
+| `OUTPUT_FOLDER` | Folder where everything is written. It is created if missing | `CT_reconstruction_ETV` next to the script |
+| `PHASE_STEP` | Step between two phases [deg] | `5` |
+| `PHASE_STOP` | End of the scan [deg], **excluded**; at most 180 | `180` |
+| `FLUKArepoPath`, `FLUKAexe` | Folder and name of the FLUKA executable (`fluka.exe`) | a folder on the author's computer: change it |
+| `FLUPRO`, `FLUKA`, `FLUFOR` | FLUKA installation and compiler (environment variables read by `rfluka`) | `/usr/local/FLUKA/INFN/2025.1.2`, `gfortran`: change them for your machine |
+
+The phases are `0, STEP, 2*STEP, ...` while they are **smaller than** `PHASE_STOP`. With the defaults: 0, 5, ..., 175 =
+**36 runs**. For a quick test use for example `PHASE_STEP="2"` and `PHASE_STOP="6"` (phases 0, 2, 4).
+
+**Usage.** Copy `RunMe.sh` next to your `.inp` (or write absolute paths in the settings), edit the settings and run it
+from a terminal:
+
+```bash
+bash RunMe.sh --prepare-only    # writes the inputs and the table of the phases, does NOT start FLUKA (do this first)
+bash RunMe.sh                   # prepares and runs all the phases, one after the other
+bash RunMe.sh --resume          # after an interruption: skips the runs that are already complete
+```
+
+The runs are sequential, one FLUKA cycle each (`rfluka -N0 -M1`). For a long scan use `screen`/`tmux`, or run the
+script on a machine that stays on.
+
+**What it writes in `OUTPUT_FOLDER`.**
+
+```
+OUTPUT_FOLDER/
+├── scan_config.json           parameters of the scan (input, hash of the input, phases, executable)
+├── planned_runs.csv           all the planned runs: file, phase_x_deg, phase_y_deg
+├── runs/
+│   └── phase_005_deg/         one folder per phase: input, FLUKA .out/.err/.log, rfluka_console.log, completed.json
+└── final_fort22/
+    ├── phase_005_deg_fort.22  one uncompressed fort.22 per phase
+    └── runs.csv               phases of the runs completed so far (updated after every run)
+```
+
+**Safety checks.** The script does not overwrite data: if `OUTPUT_FOLDER` was used with other parameters it stops
+(`OUTPUT_FOLDER gia usata per parametri diversi`: choose a new name); if a run was interrupted it stops and asks you to
+check and archive that folder (`Run incompleto`); if all the runs are already complete it asks for `--resume` or a new
+folder. Every finished run is recorded with the hash (SHA-256) of its input and output, which `--resume` verifies. The
+`fort.22` is copied (and decompressed if needed) to `final_fort22/` and then the original is **deleted** to avoid
+doubling the disk space. The script checks that `rfluka` ends with exit code 0 and that exactly one `fort.22` is
+produced, but it does **not** check that FLUKA simulated all the histories: look at the `.out/.log` files.
+
+**Analysis of the result.** `final_fort22/` is the `folder` of the `BarOfCharge` job and `runs.csv` is its manifest
+(columns `file`, `phase_x_deg`, `phase_y_deg`, the same ones the job expects; see `templates/README.md`):
+
+```json
+"folder": "/path/to/OUTPUT_FOLDER/final_fort22",
+"runs": {"mode": "manifest", "path": "runs.csv"}
+```
+
+### 5.2 `condor.sub`: analysis jobs on the HTCondor cluster
+
+`condor.sub` is the HTCondor submit file to run **one analysis job for every data folder** on the cluster nodes
+(instead of one after the other on your computer). Submit it from the folder that contains all the files it refers to:
+
+```bash
+condor_submit condor.sub
+condor_q                  # status of the jobs
+```
+
+How the file works, line by line:
+
+| Part | What it does |
+|---|---|
+| `universe = vanilla` | Ordinary job (no HTCondor checkpoints) |
+| `offset`, `plusProcess`, `OffProcId` | `OffProcId` = job number + `offset`. Change `offset` when you submit a second batch, so that the log files of the first batch are not overwritten |
+| `executable = job.sh` | The script run on the node. It must be in the submission folder |
+| `arguments = $(myRowDataFolder)` | The name of the data folder of that job is passed to `job.sh` as argument |
+| `should_transfer_files = YES`, `transfer_input_files = ...` | Files copied to the node before the job starts (the file system is not shared). A directory without a trailing `/` is transferred with its contents |
+| `transfer_output_files = $(myRowDataFolder)` | Only the data folder (which contains the results) is copied back when the job ends (`when_to_transfer_output = ON_EXIT`) |
+| `run_as_owner = TRUE` | The job runs with your user, so that you can connect to the node while it runs |
+| `log`, `output`, `error` | `htcondor_<ClusterId>_<OffProcId>.log/.out/.err`: HTCondor log, standard output and standard error of each job |
+| `request_cpus`, `request_disk`, `request_memory` | Resources of each job: 1 CPU, 200 MB of disk, 20 GB of memory. Adjust to the analysis |
+| `JobBatchName` | Name that `condor_q` shows for the batch |
+| `requirements = (Target.Machine == "...")` | Commented: remove the `#` to run on one specific machine |
+| `queue myRowDataFolder from HTCjobList.txt` | One job for each line of `HTCjobList.txt`; the line is the value of `myRowDataFolder`. The commented alternative `queue myRowDataFolder matching dirs run_0????` creates one job for each folder with that name |
+
+The comments in the file say that `executable`, `transfer_input_files`, `JobBatchName` and `HTCjobList.txt` are
+**updated automatically by `spawn.sh`**. This script is not part of the repository: if you do not have it, edit these
+lines and write `HTCjobList.txt` (one data folder per line) by hand.
+
+**To update after the reorganisation of the repository.** `condor.sub` still lists the old files
+`job.py,input_parameters.json,MyLib.py`. On the node there is no repository, only the files you transfer, placed
+**in one flat folder**. With the current structure the line should be:
+
+```
+transfer_input_files = job.py,config.json,lib
+```
+
+where `job.py` and `config.json` are those of the analysis you want to run (copied in the submission folder together
+with `job.sh`) and `lib` is the whole `lib/` folder (`MyLib.py`, `StreamlitLib.py`, `JobLib.py`). `python job.py` finds
+`lib` because it is next to the script. Check also that:
+
+- `job.sh` takes the data folder as first argument, activates the Python environment of the nodes and starts `job.py` with
+  the right input. The launcher in `templates/Jobs/` looks for the repository root (the folder that contains
+  `templates/`), which does not exist on the node: use a simpler version of it for the cluster.
+- the paths in `config.json` are valid on the node (for example relative to the folder transferred with the job).
+- the nodes have the packages of the requirements installed (section 2).
+
+---
+
+## 6. Troubleshooting
 
 | Message | Cause and solution |
 |---|---|
@@ -161,5 +299,10 @@ an index) and `save_results_parallel`, `save_results_simulations`, `save_results
 | `Invalid input: ... file not found` | A path in the JSON file is wrong (see `templates/README.md`) |
 | `Permission denied` when starting a launcher | `chmod +x templates/Jobs/*/job.sh` |
 | `Missing scientific-library function: ...` | `MyLib.py` lacks a function required by the bar-of-charge analysis |
+| `Formato SOURCE diverso dal template verificato` / `Formato FREE non supportato` (`tools/RunMe.sh`) | The input is not in fixed format with the three `SOURCE` cards `TWISS`, `&`, `&&`. Nothing was changed |
+| `La seconda SOURCE ha WHAT(6) diverso da zero` (`tools/RunMe.sh`) | The vertical plane must have phase 0: the script scans only the horizontal phase |
+| `OUTPUT_FOLDER gia usata per parametri diversi` (`tools/RunMe.sh`) | The folder contains a scan with other parameters: choose a new `OUTPUT_FOLDER` |
+| `Run incompleto in ...` / `Run gia completati ...` (`tools/RunMe.sh`) | A run was interrupted (check its logs and archive the folder) / the runs are complete: use `--resume` or a new folder |
+| `Non trovato o non eseguibile: .../rfluka` (`tools/RunMe.sh`) | `FLUPRO` or `FLUKAexe` is wrong for this machine |
 
 More messages and the explanation of every parameter are in [`templates/README.md`](templates/README.md).
