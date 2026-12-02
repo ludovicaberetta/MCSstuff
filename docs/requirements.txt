@@ -1,4 +1,5 @@
 sphinx
+furo
 pydata-sphinx-theme
 numpy
 pandas
