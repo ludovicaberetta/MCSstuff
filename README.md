@@ -1,6 +1,6 @@
 # Beam analysis through scatterers (MCSstuff)
 
-Python-based post-processing of FLUKA simulations of a proton / carbon-ion beam crossing the scatterers of the final part of beam line at CNAO, consisting of: vacuum window, nozzle, air, ripple filters. 
+Python-based post-processing of FLUKA simulations of a proton / carbon-ion beam crossing the scatterers of the final part of beam line at CNAO, consisting of: vacuum window, nozzle, air, ripple filters (default configuration; any number of scoring surfaces and of scatterers between them can be configured).
 From the particle-by-particle output files the code reconstructs the beam (phase-space distributions, Twiss parameters), the scattering contribution of each element, the equivalent thicknesses and, in the bar-of-charge analysis, the transverse beam distribution by inverse-Radon tomography (CT).
 
 Four analyses are available. Each one is a **job** (command line, for batch and cluster use, driven by a JSON file);
@@ -8,14 +8,14 @@ three of them also have a **Streamlit page** (interactive).
 
 | Analysis | What it does | Input | Job (folder in `templates/Jobs/`) | Streamlit page (`templates/Streamlit/`) |
 |---|---|---|---|---|
-| Scatterers characterization | Compares a vacuum run and an air run of a parallel beam; separates the contribution of the air and of the other scatterers | 2 files (vacuum, air) | `ScatterersCharacterization` | `main.py` |
+| Scatterers characterization | Compares a vacuum run and an air run of a parallel beam; separates the contribution of the air and of the other scatterers. Any number of scoring surfaces (at least one); each contribution between two surfaces has a name, the run in which it is measured, a kind (point / distributed) and a centroid | 2 files (vacuum, air) | `ScatterersCharacterization` | `main.py` |
 | Validation, matched beam | Reconstructs the beam optics and the scattering from a single simulation file of a matched beam, using a scatterer table | 1 file + scatterer table | `ValidationMatchedBeam` | `main_simulations.py` |
-| Bar of charge (CT) | Sinograms and CT reconstructions of the source (rotated bar or Gaussian) in four branches: measured, configured scattering, fitted Gaussian, intrinsic bar | folder of runs with different initial phases | `BarOfCharge` | `main_CT.py` |
+| Bar of charge (CT) | Sinograms and CT reconstructions of the source (rotated bar or Gaussian) in four branches: measured, configured scattering, fitted Gaussian, intrinsic bar. One CT for each scoring surface (any number, at least one) | folder of runs with different initial phases | `BarOfCharge` | `main_CT.py` |
 | Intermediate energies | Light, table-only batch: for every energy case (PROTON/p***mm, CARBON/c***mm) it writes the table of the scatterer parameters (no plots) | folder with all energy cases | `IntermediateEnergies` | none |
 
 The documentation of the library (pipeline, call graphs, reference of the functions) is published on GitHub Pages; see section 6.
 
-The detailed description of every input (parameters, default values, scatterer tables, cuts, what a job saves) is in
+The detailed description of every input (parameters, default values, scatterer tables, cuts, scoring surfaces and contributions, what a job saves) is in
 [`templates/README.md`](templates/README.md).
 
 ---
@@ -125,11 +125,14 @@ All the physics and the data analysis, independent of the interfaces. The entry 
 | `run_CT(...)`, `run_whole_bar_of_charge(file, constant_parameters)` | BarOfCharge (job and page) |
 | `run_whole_all_energies(root_dir, base_parameters)`, `run_whole_scatterers_only(...)` | IntermediateEnergies (job) |
 
+`run_whole` accepts any number N >= 1 of scoring surfaces and N *contributions* (the material between consecutive surfaces; contribution 1 is the material before surface 1). Each contribution has a name, the run in which it is measured (`vacuum` or `air`), a kind (`point` or `distributed`), a centroid and, if distributed, a length. The helpers are `normalize_surface_setup` (reads and checks these settings), `contribution_geometry_problems` (checks that every contribution lies between its two surfaces), `compute_contribution_stats` (angular contribution of each one) and `run_analysis_general` (prediction and reconstruction methods built from the geometry of the contributions). For the original configuration of four contributions (window, nozzle, 60 cm and 100 cm of air) the original model of the CNAO line is used; for any other configuration the general model is used, and the methods are skipped if the geometry is not given. The settings are described in `templates/README.md`, section 3.5.
+
 Structure of the file (the same sections are listed at the top of `MyLib.py`):
 
 | Section | Content |
 |---|---|
 | 0 | Imports and constants |
+| 0b | Scoring surfaces and contributions (any number of surfaces) |
 | 1 | Pre-processing | 
 | 2-3 | Histograms and fit functions | 
 | 4-6 | Twiss, KDE and plots (1D, 2D, 3D, evolution, ellipses) | 
@@ -152,7 +155,7 @@ without overwriting each other. Every function has a docstring with its argument
 ### `StreamlitLib.py` - support for the Streamlit pages
 
 No physics: default parameters, input checks, the function that runs an analysis capturing the printed text and the
-errors, and (CT) figure builders and ZIP exports. Names that exist for more than one analysis are distinguished by a
+errors, and (CT) figure builders and ZIP exports. `surface_settings_widgets` draws the inputs of the scoring surfaces and of the contributions between them (name, run, kind, centroid, length) and `validate_surface_settings` checks them. Names that exist for more than one analysis are distinguished by a
 suffix: none = scatterers characterization, `_simulations` = matched beam, `_CT` = bar of charge (for example
 `get_default_parameters`, `get_default_parameters_simulations`, `get_default_parameters_CT`). It does not import
 Streamlit.
@@ -161,7 +164,7 @@ Streamlit.
 
 Reading and checking of the JSON input (`load_config`, `require_keys`, `check_files`), execution with a copy of the
 printed text (`run_logged`), `ResultSaver` (writes figures, tables, texts and files with descriptive names and keeps
-an index) and `save_results_parallel`, `save_results_simulations`, `save_results_CT_surface`.
+an index) and `save_results_parallel`, `save_results_simulations`, `save_results_CT_surface`. `apply_surface_defaults`, `check_surface_settings`, `surface_setup_table` and `save_surface_setup` complete, check and save the scoring surfaces and the contributions.
 
 ---
 
@@ -364,8 +367,14 @@ of the site change `html_theme` in `conf.py` (and the package in `requirements.t
 |---|---|
 | `ModuleNotFoundError: No module named 'lib'` | Launch from the repository root and/or use `PYTHONPATH=.` |
 | `Invalid input: ... file not found` | A path in the JSON file is wrong (see `templates/README.md`) |
+| `File not found: <path> (current folder: ...)` / `The vacuum file does not exist: ...` (ScatterersCharacterization) | The path of the file is wrong or relative to another folder: use an absolute path |
 | `Permission denied` when starting a launcher | `chmod +x templates/Jobs/*/job.sh` |
 | `Missing scientific-library function: ...` | `MyLib.py` lacks a function required by the bar-of-charge analysis |
+| `scoring_surfaces_mm must be a list with at least one position [mm].` / `... must contain different positions ...` / `... must contain only numbers [mm].` (BarOfCharge job) | The list of CT surfaces is empty, has repeated positions or contains something that is not a number |
+| `No row of the file is within X cm of the scoring surface z = Y cm. z values found in the file: [...]` | A value of `positions_scoring` does not match the `scoring position` column of the file (unit or reference), or the `tolerance` is too small |
+| `... no particle visits the scoring surfaces [...] in this order` | The file does not have, for each particle, one row per surface in consecutive rows; the message lists the rows found for each surface. Check also `column_names`: one name per column (the default has 9, the first is `particle`) |
+| `Contribution k (...): it must lie between surface k-1 and surface k` / `kind and centroid are required` / `a distributed contribution needs its length [mm]` | The geometry of a contribution is incomplete or outside its two surfaces (`templates/README.md`, section 3.5) |
+| `Il fit gaussiano della PDF non ha restituito una sigma valida` (deconvolution) | The width of the source is zero or too small for the grid: set `FWHM_0` > 0 (`templates/README.md`, section 3.5) |
 | `Formato SOURCE diverso dal template verificato` / `Formato FREE non supportato` (`tools/RunMe.sh`) | The input is not in fixed format with the three `SOURCE` cards `TWISS`, `&`, `&&`. Nothing was changed |
 | `La seconda SOURCE ha WHAT(6) diverso da zero` (`tools/RunMe.sh`) | The vertical plane must have phase 0: the script scans only the horizontal phase |
 | `OUTPUT_FOLDER gia usata per parametri diversi` (`tools/RunMe.sh`) | The folder contains a scan with other parameters: choose a new `OUTPUT_FOLDER` |
