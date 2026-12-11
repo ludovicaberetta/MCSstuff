@@ -7,7 +7,7 @@
     "stop_on_error": "false: a failed case is recorded and the others go on; true: stop at the first error.",
     "expected_configurations": "Optional: number of configurations you expect (protons 1 per energy, carbon 2 per energy). If planned or successful differs, the job reports failure. null = no check.",
     "allow_partial": "false: if something failed the combined table is NOT written; true: write it as all_scatterer_table.partial.csv.",
-    "parameters": "Parameters of the analysis. column_names: columns of the raw files, in file order. positions_scoring [cm]: the four scoring surfaces (window, nozzle, 60 cm air, 100 cm air). tolerance [cm]. histogram_n_bins: common number of histogram bins (integer >= 2). cleaning_cut_mode: 'ellipse' (ellipse_peak_fraction), 'theta' (theta_percentile_min/max) or 'angle_percentile' (angle_percentile_min/max). X0, j, Z_A_water, K, I, rest_energy_electron: physical constants. The beam energy, particle, charge and ripple-filter flag are NOT set here: they are read from each case folder and input file. FWHM_0, sigma_0_*, covariance0_*, z0 and columns are kept from your previous file (the table-only analysis may not use them)."
+    "parameters": "Parameters of the analysis. column_names: columns of the raw files, in file order. positions_scoring [cm]: the scoring surfaces in beam order; their number N (at least 1) is the length of the list. There is one contribution per surface: the material before surface 1 and the material between consecutive surfaces. contribution_names: one name per contribution; an empty string or a missing entry gives the default 'Material before surface 1', 'Material between surface 1 and 2', ... contribution_sources: for each contribution the run in which it is measured, 'vacuum' (default) or 'air'. air_lengths_mm (optional): air length of each contribution [mm], used only for the checks in mrad/sqrt(mm); null if unknown. tolerance [cm]. histogram_n_bins: common number of histogram bins (integer >= 2). cleaning_cut_mode: 'ellipse' (ellipse_peak_fraction), 'theta' (theta_percentile_min/max) or 'angle_percentile' (angle_percentile_min/max). X0, j, Z_A_water, K, I, rest_energy_electron: physical constants. The beam energy, particle, charge and ripple-filter flag are NOT set here: they are read from each case folder and input file. FWHM_0, sigma_0_*, covariance0_*, z0 and columns are kept from your previous file (the table-only analysis may not use them)."
   },
   "root_dir": "path/to/energie_intermedie/RAW_DATA",
   "output_dir": "path/to/results_intermediate_energies",
@@ -32,6 +32,24 @@
       -60.0,
       0.0,
       100.0
+    ],
+    "contribution_names": [
+      "Vacuum window",
+      "Nozzle",
+      "60 cm of air",
+      "100 cm of air"
+    ],
+    "contribution_sources": [
+      "vacuum",
+      "vacuum",
+      "air",
+      "air"
+    ],
+    "air_lengths_mm": [
+      133,
+      160,
+      600,
+      1000
     ],
     "tolerance": 0.001,
     "histogram_n_bins": 200,

@@ -4,9 +4,9 @@
     "particle_type": "'carbon ion' or 'proton'. Loads the default parameters of that beam.",
     "folder": "Folder with the simulation output files of all runs.",
     "runs": "How to list the runs and their initial phases. {'mode':'scan','pattern':'**/*fort.22*','phase_regex':'<regex with the named group angle>'} finds the files in the folder and reads the phase from the file name; {'mode':'manifest','path':'runs.csv'} reads a table with the columns file, phase_x_deg, phase_y_deg.",
-    "scoring_surfaces_mm": "Positions z [mm] of the scoring surfaces where the CT is reconstructed (one CT per surface). Only positions present in the files.",
+    "scoring_surfaces_mm": "Positions z [mm] of the scoring surfaces where the CT is reconstructed: any number, at least one, all different. One CT is reconstructed for each surface, in its own sub-folder. Only positions present in the files.",
     "energy_level": "Optional: 'minimum' or 'maximum' preset; sets the kinetic energy and is used by scatterer_table 'default'. null = default kinetic energy.",
-    "scatterer_table": "[] (no configured scattering), 'default', the path of a .csv file, or a list of rows (columns: component, name, kind, z_mm, z_start_mm, z_end_mm, sigma_xp, sigma_yp).",
+    "scatterer_table": "[] (no configured scattering), 'default', the path of a .csv file, or a list of rows (columns: component, name, kind, z_mm, z_start_mm, z_end_mm, sigma_xp, sigma_yp). The names in the columns component and name are free text: call the contributions as you like.",
     "parameters": "Only the parameters that differ from the defaults: ct_source_model_x/y ('bar' or 'gaussian'); ct_cut_mode ('none','angle_percentile','theta','ellipse') with angle_percentile_min/max, theta_percentile_min/max or ellipse_peak_fraction; ct_fit_rectangular; ct_fit_quadrature_order (8-128, step 8); column_names; ct_position_to_mm; ct_tolerance_mm; twiss_reference_z_mm; twiss_alpha/beta/emittance_x/y; bar_full_height_x/y; ct_radon_filter ('ramp','shepp-logan','cosine','hamming','hann'); advanced keys: ct_surface_column, ct_x_column, ct_y_column, ct_transfer_x/y, ct_ab_x/y, ct_offset_x_mm, ct_offset_y_mm, ct_equality_filters, ct_weight_column, ct_chunksize, ct_max_angular_gap_deg."
   },
   "folder": "path/to/simulation_folder",

@@ -1,16 +1,18 @@
 """Run the CT / BAR-OF-CHARGE analysis from the command line and save all the results.
 
 Usage (from the repository root):
-    python job_CT.py input_CT.json
+    python templates/Jobs/BarOfCharge/job.py templates/Jobs/BarOfCharge/config.json
 
-The input file `input_CT.json` says where the simulation files are (`folder`), where to save the results
+The input file (`config.json`) says where the simulation files are (`folder`), where to save the results
 (`output_dir`), how to list the runs and their initial phases (`runs`), at which scoring surfaces to reconstruct the
-CT (`scoring_surfaces_mm`), the scatterer table and the parameters that differ from the defaults.
+CT (`scoring_surfaces_mm`: any number of surfaces, at least one), the scatterer table (free rows: the name of every
+component is chosen by the user) and the parameters that differ from the defaults.
 For every scoring surface a sub-folder `surface_z_<z>mm` receives what the Streamlit page shows in its Results and
 Export tabs: the static figures as .png (e.g. sinograms_before.png), the interactive 3D CT (.html and .png),
 tables as .csv, logs and the ZIP of the four branches. In `output_dir` there are also the parameters used, the
 status of each surface and an index `saved_files.csv`.
 """
+import math
 import sys
 
 import matplotlib
@@ -43,6 +45,30 @@ def load_runs(config: dict, folder: str) -> pd.DataFrame:
                                 settings.get("phase_regex", r"phase_(?P<angle>-?\d+(?:\.\d+)?)"))
 
 
+def check_surfaces(values) -> list:
+    """Check the list of scoring surfaces at which the CT is reconstructed.
+
+    Args:
+        values: Value of `scoring_surfaces_mm` in the input file.
+
+    Returns:
+        List of error messages (empty if the list is valid): it must contain at least one finite position [mm],
+        and the positions must be all different (one CT is made for each surface).
+    """
+    if not isinstance(values, (list, tuple)) or len(values) == 0:
+        return ["scoring_surfaces_mm must be a list with at least one position [mm]."]
+    try:
+        numbers = [float(value) for value in values]
+    except (TypeError, ValueError):
+        return ["scoring_surfaces_mm must contain only numbers [mm]."]
+    errors = []
+    if not all(math.isfinite(value) for value in numbers):
+        errors.append("scoring_surfaces_mm must contain only finite numbers.")
+    if len(set(numbers)) != len(numbers):
+        errors.append("scoring_surfaces_mm must contain different positions (one CT is made for each surface).")
+    return errors
+
+
 def main(config_path: str) -> int:
     """Read the input file, check it, run `SL.run_analysis_surfaces` and save the results of every surface.
 
@@ -54,6 +80,10 @@ def main(config_path: str) -> int:
     """
     config = JL.load_config(config_path)
     JL.require_keys(config, ["folder", "output_dir", "scoring_surfaces_mm"])
+    surface_errors = check_surfaces(config["scoring_surfaces_mm"])
+    if surface_errors:
+        print("Invalid input:\n  " + "\n  ".join(surface_errors))
+        return 2
     folder = str(JL.as_path(config["folder"]))
     output_root = JL.as_path(config["output_dir"]).resolve()
 
@@ -121,4 +151,4 @@ def main(config_path: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "input_CT.json"))
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "config.json"))

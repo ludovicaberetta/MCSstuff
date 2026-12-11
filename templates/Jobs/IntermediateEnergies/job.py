@@ -6,11 +6,15 @@ Usage (from the repository root):
 It scans `root_dir/PROTON/p***mm` and `root_dir/CARBON/c***mm`; for every case it reads the FLUKA input (BEAM card)
 and the vacuum/air output files (.23 or .23.gz), runs the light analysis and concatenates the results.
 The input file says where the data are (`root_dir`), where to save the results (`output_dir`) and the parameters.
+The number of scoring surfaces N (>= 1) is the length of `positions_scoring`; the table has one row per surface,
+named by `contribution_names` (default: "Material before surface 1", "Material between surface 1 and 2", ...) and
+measured in the run given by `contribution_sources` ("vacuum" by default, or "air").
 
 Saved in `output_dir`:
   * all_scatterer_table.csv        all successful cases, one long table (only if every planned case succeeded)
   * all_scatterer_table.partial.csv  same, but incomplete: written only if `allow_partial` is true
   * cases_table.csv, errors.csv    status of every case/configuration and the errors
+  * scoring_surfaces_and_contributions.csv   the surfaces, the named contributions and their source runs
   * parameters_used.json, prints_stdout.txt, traceback.txt (if it failed), saved_files.csv
 Exit code: 0 ok, 1 incomplete or failed, 2 invalid input.
 """
@@ -67,6 +71,10 @@ def main(config_path: str) -> int:
     stop_on_error = bool(config.get("stop_on_error", False))
     allow_partial = bool(config.get("allow_partial", False))
     params = dict(config["parameters"])
+    errors = JL.check_surface_settings(params, MyLib)  # any number N >= 1 of scoring surfaces
+    if errors:
+        print("Invalid input:\n  " + "\n  ".join(errors))
+        return 2
     params["nRows"] = n_rows  # rows to read per file; null = all (use a small number for quick tests)
     params["only"] = only     # one case folder name such as "p030mm" (or "p030"); null = all cases
 
@@ -74,6 +82,7 @@ def main(config_path: str) -> int:
     saver.json({"root_dir": str(root_dir), "only": only, "nRows": n_rows, "stop_on_error": stop_on_error,
                 "expected_configurations": expected, "allow_partial": allow_partial, "parameters": params},
                "parameters_used", description="Input folder, options and parameters used")
+    JL.save_surface_setup(saver, params, MyLib)
 
     def progress(payload):
         print(f"[{payload.get('current', 0)}/{payload.get('total', 1)}] {payload.get('status', '')} "

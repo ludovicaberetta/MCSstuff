@@ -4,7 +4,9 @@ Every analysis function used by the Streamlit front-ends lives here:
   * parallel beam            (streamlit_main.py)             -> run_whole
   * matched beam / simulations (streamlit_main_simulations.py) -> run_whole_simulations
   * CT / bar of charge       (streamlit_main_CT.py)          -> run_CT and the ct_* helpers
-  * generic helpers: histogram fits, Wiener deconvolution, Twiss tools, scatterer tables.
+  * generic helpers: histogram fits, Wiener deconvolution, Twiss tools, scatterer tables;
+  * scoring surfaces and the materials between them: any number N >= 1 of surfaces with N named contributions
+    (section 0b: `normalize_surface_setup`, `compute_contribution_stats`).
 
 """
 
@@ -117,6 +119,667 @@ TABLE_COLUMNS = [
 ]
 
 ########################################
+# 0b. Scoring surfaces and contributions (generalized)
+########################################
+# A configuration has N >= 1 scoring surfaces (positions in cm, strictly increasing, in beam order) and N
+# *contributions*: contribution k (1-based) is the material crossed by the beam between surface k-1 and
+# surface k (contribution 1: between the beam start and surface 1). Every contribution has
+#   * a name (default: "Material before surface 1", "Material between surface 1 and 2", ...),
+#   * a source run, "vacuum" (default) or "air": the run from which its scattering is measured
+#     (solid components such as a window or a nozzle: "vacuum"; air-only layers: "air"),
+#   * an optional air length [mm], used only for the check in mrad/sqrt(mm) of the air contributions.
+
+VALID_SOURCES = ("vacuum", "air")
+
+# Air lengths [mm] and names of the original four-surface configuration (window, nozzle, 60 cm and 100 cm of air).
+LEGACY_AIR_LENGTHS_MM = {
+    (0, 0): 133, (1, 1): 160, (0, 1): 293, (2, 2): 600, (1, 2): 760,
+    (0, 2): 893, (3, 3): 1000, (2, 3): 1600, (1, 3): 1760, (0, 3): 1893,
+}
+LEGACY_CONTRIBUTION_NAMES = ["Vacuum window", "Nozzle", "60 cm of air", "100 cm of air"]
+LEGACY_CONTRIBUTION_SOURCES = ["vacuum", "vacuum", "air", "air"]
+LEGACY_AIR_LENGTHS_BY_CONTRIBUTION_MM = [133, 160, 600, 1000]
+
+
+def default_contribution_name(k):
+    """
+    Default name of contribution `k` (1-based): 'Material before surface 1' for k=1, otherwise 'Material between surface {k-1} and {k}'.
+
+    Args:
+        k: Contribution index, starting from 1.
+
+    Returns:
+        String. Raises ValueError if k < 1.
+    """
+    if k < 1:
+        raise ValueError("The contribution index starts from 1.")
+    if k == 1:
+        return "Material before surface 1"
+    return f"Material between surface {k - 1} and {k}"
+
+
+def _is_missing(value):
+    """
+    True for None, NaN and empty or blank strings.
+
+    Args:
+        value: Any value.
+
+    Returns:
+        Boolean.
+    """
+    return value is None or (isinstance(value, float) and math.isnan(value)) or (isinstance(value, str) and not value.strip())
+
+
+def _pad_to_length(values, n, what):
+    """
+    List of exactly `n` entries: the given values completed with None.
+
+    Args:
+        values: Sequence or None.
+        n: Number of entries.
+        what: Name used in the error message.
+
+    Returns:
+        List. Raises ValueError if there are more than `n` values.
+    """
+    if values is None:
+        return [None] * n
+    values = list(values)
+    if len(values) > n:
+        raise ValueError(f"{what}: {len(values)} values given for {n} contributions.")
+    return values + [None] * (n - len(values))
+
+
+def ripple_contribution_from_flag(ripple_filters):
+    """
+    Convert the ripple-filter setting to the 1-based index of the contribution that contains the filters.
+
+    Args:
+        ripple_filters: False/None for no ripple filters; True for the second contribution (the original configuration); an integer k >= 1 for contribution k.
+
+    Returns:
+        Integer index (1-based) or None.
+    """
+    if ripple_filters is None:
+        return None
+    if isinstance(ripple_filters, (bool, np.bool_)):
+        return 2 if bool(ripple_filters) else None
+    value = int(ripple_filters)
+    return value if value >= 1 else None
+
+
+def normalize_surface_setup(parameters):
+    """
+    Read and validate the surface/contribution settings of a parameter dict.
+
+    Args:
+        parameters: Dict with `positions_scoring` (N >= 1 positions [cm], strictly increasing, required) and the optional keys `contribution_names` (missing or empty entries get the default name), `contribution_sources` ('vacuum' or 'air'; missing entries are 'vacuum'), `air_lengths_mm` (air length [mm] of each contribution, None if unknown), `contribution_kinds` ('point' for a thin scatterer or 'distributed' for an extended one, one per contribution), `contribution_centers_cm` (position of the centroid of each contribution [cm]), `contribution_lengths_mm` (extent [mm] of the distributed contributions, centred on the centroid), `ripple_filters` (True if the ripple filters are in the beam line) and `ripple_filter_contribution` (1-based index of the contribution that contains them; default 2 if there are at least two contributions, otherwise 1).
+
+    Returns:
+        Dict with n_surfaces, positions_cm, names, sources, air_lengths_mm, kinds ('point' / 'distributed' / None), centers_cm, lengths_mm, geometry_ok (True if every contribution has kind, centre and, if distributed, length), ripple_filters, ripple_contribution (1-based or None) and surface_labels. Raises KeyError/ValueError for invalid input.
+    """
+    if "positions_scoring" not in parameters:
+        raise KeyError("Missing 'positions_scoring'.")
+    positions = np.asarray(list(parameters["positions_scoring"]), dtype=float)
+    if positions.ndim != 1 or positions.size < 1:
+        raise ValueError("At least one scoring surface is required.")
+    if not np.isfinite(positions).all():
+        raise ValueError("The scoring-surface positions must be finite numbers.")
+    if positions.size > 1 and not (np.diff(positions) > 0).all():
+        raise ValueError("The scoring surfaces must be distinct and in strictly increasing order along the beam.")
+    n = int(positions.size)
+
+    raw_names = _pad_to_length(parameters.get("contribution_names"), n, "contribution_names")
+    names = [default_contribution_name(k + 1) if _is_missing(raw) else str(raw).strip()
+             for k, raw in enumerate(raw_names)]
+    if len(set(names)) != len(names):
+        raise ValueError("The contribution names must be all different.")
+
+    sources = []
+    for raw in _pad_to_length(parameters.get("contribution_sources"), n, "contribution_sources"):
+        value = "vacuum" if _is_missing(raw) else str(raw).strip().lower()
+        if value not in VALID_SOURCES:
+            raise ValueError(f"Unknown contribution source {raw!r}: use 'vacuum' or 'air'.")
+        sources.append(value)
+
+    lengths = []
+    for raw in _pad_to_length(parameters.get("air_lengths_mm"), n, "air_lengths_mm"):
+        if _is_missing(raw):
+            lengths.append(None)
+            continue
+        value = float(raw)
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("The air lengths must be positive finite numbers.")
+        lengths.append(value)
+
+    kinds = []
+    for raw in _pad_to_length(parameters.get("contribution_kinds"), n, "contribution_kinds"):
+        if _is_missing(raw):
+            kinds.append(None)
+            continue
+        value = str(raw).strip().lower()
+        if value not in VALID_KINDS:
+            raise ValueError(f"Unknown contribution kind {raw!r}: use 'point' or 'distributed'.")
+        kinds.append(value)
+
+    centers = []
+    for raw in _pad_to_length(parameters.get("contribution_centers_cm"), n, "contribution_centers_cm"):
+        if _is_missing(raw):
+            centers.append(None)
+            continue
+        value = float(raw)
+        if not math.isfinite(value):
+            raise ValueError("The centres of the contributions must be finite numbers.")
+        centers.append(value)
+
+    extents = []
+    for raw in _pad_to_length(parameters.get("contribution_lengths_mm"), n, "contribution_lengths_mm"):
+        if _is_missing(raw):
+            extents.append(None)
+            continue
+        value = float(raw)
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("The lengths of the distributed contributions must be positive finite numbers.")
+        extents.append(value)
+
+    geometry_ok = all(
+        kinds[k] is not None and centers[k] is not None and (kinds[k] == "point" or extents[k] is not None)
+        for k in range(n)
+    )
+
+    ripple = bool(parameters.get("ripple_filters", False))
+    ripple_contribution = None
+    if ripple:
+        ripple_contribution = parameters.get("ripple_filter_contribution")
+        ripple_contribution = (2 if n >= 2 else 1) if _is_missing(ripple_contribution) else int(ripple_contribution)
+        if not 1 <= ripple_contribution <= n:
+            raise ValueError(f"ripple_filter_contribution must be between 1 and {n}.")
+
+    return {
+        "n_surfaces": n,
+        "positions_cm": positions.tolist(),
+        "names": names,
+        "sources": sources,
+        "air_lengths_mm": lengths,
+        "kinds": kinds,
+        "centers_cm": centers,
+        "lengths_mm": extents,
+        "geometry_ok": geometry_ok,
+        "ripple_filters": ripple,
+        "ripple_contribution": ripple_contribution,
+        "surface_labels": [f"Surface {k + 1} ({positions[k]:g} cm)" for k in range(n)],
+    }
+
+
+VALID_KINDS = ("point", "distributed")
+
+# Geometry of the original four contributions (window, nozzle, 60 cm and 100 cm of air) for the default surfaces
+# -96, -60, 0 and 100 cm: kind, centroid [cm] and extent [mm] (empty for a point).
+LEGACY_CONTRIBUTION_KINDS = ["point", "distributed", "distributed", "distributed"]
+LEGACY_CONTRIBUTION_CENTERS_CM = [-109.3, -81.55, -30.0, 50.0]
+LEGACY_CONTRIBUTION_LENGTHS_MM = [None, 220.0, 600.0, 1000.0]
+
+
+def contribution_geometry_problems(setup, tolerance_cm=1e-6):
+    """
+    Check that the geometry of every contribution is complete and consistent with the scoring surfaces: contribution k (the material between surface k-1 and surface k) must lie between those two surfaces (contribution 1: before surface 1).
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+        tolerance_cm: Tolerance [cm] on the limits. Default: 1e-6.
+
+    Returns:
+        List of messages (empty if the geometry is complete and consistent).
+    """
+    problems = []
+    positions = setup["positions_cm"]
+    for k in range(setup["n_surfaces"]):
+        kind, center, extent = setup["kinds"][k], setup["centers_cm"][k], setup["lengths_mm"][k]
+        label = f"Contribution {k + 1} ({setup['names'][k]})"
+        if kind is None or center is None:
+            problems.append(f"{label}: kind and centroid are required.")
+            continue
+        if kind == "distributed" and extent is None:
+            problems.append(f"{label}: a distributed contribution needs its length [mm].")
+            continue
+        half_cm = 0.0 if kind == "point" else extent / 20.0
+        low = positions[k - 1] if k >= 1 else -math.inf
+        high = positions[k]
+        if center - half_cm < low - tolerance_cm or center + half_cm > high + tolerance_cm:
+            lower = f"surface {k} ({low:g} cm)" if k >= 1 else "the beam start"
+            problems.append(f"{label}: it must lie between {lower} and surface {k + 1} ({high:g} cm); "
+                            f"it goes from {center - half_cm:g} to {center + half_cm:g} cm.")
+    return problems
+
+
+def build_contribution_model(setup, contribution_stats, plane, sources):
+    """
+    Thin scatterers and distributed segments of the contributions measured in the given runs, from their geometry and from the angular sigma measured in the data.
+
+    Args:
+        setup: Dict from `normalize_surface_setup` (with complete geometry).
+        contribution_stats: Output of `compute_contribution_stats`.
+        plane: 'xp' or 'yp'.
+        sources: Sources to include, a subset of ('vacuum', 'air').
+
+    Returns:
+        (z_kicks [mm], sigma_kicks [mrad], segments [(z_start, z_end, sigma per sqrt(mm))] or None, indices of the contributions used).
+    """
+    kicks, segments, used = [], [], []
+    for k in range(setup["n_surfaces"]):
+        if setup["sources"][k] not in sources:
+            continue
+        sigma = float(contribution_stats[plane]["contributions"][k]["angle_variation_std"])
+        center_mm = 10.0 * setup["centers_cm"][k]
+        if setup["kinds"][k] == "point":
+            kicks.append((center_mm, sigma))
+        else:
+            half = 0.5 * float(setup["lengths_mm"][k])
+            segments.append(build_distributed_segment_from_total_sigma(center_mm - half, center_mm + half, sigma))
+        used.append(k)
+    kicks.sort()
+    z_kicks = np.array([item[0] for item in kicks], dtype=float)
+    sigma_kicks = np.array([item[1] for item in kicks], dtype=float)
+    return z_kicks, sigma_kicks, (segments or None), used
+
+
+def run_analysis_general(results_masked_vacuum, results_masked_air, setup, contribution_stats, xbin, z0,
+                         sigma_0_angle, sigma_0_space, sigma_0_theta, covariance0_x, covariance0_y,
+                         profile_pdf_store_vacuum=None, profile_pdf_store_air=None):
+    """
+    Direct and inverse methods (sum of squares, convolution, state space, difference of squares, deconvolution, inverse state space) of the vacuum-versus-air analysis for any number of scoring surfaces. The model is built from the contributions: each one is a thin scatterer ('point') or an extended one ('distributed') placed at its centroid, with the angular sigma measured in the data. The vacuum run is modelled with the contributions measured in the vacuum run, the air run with all of them.
+
+    Args:
+        results_masked_vacuum: Per-surface results of the vacuum run (sigma_xp, sigma_yp, sigma_x, sigma_y, sigma_theta).
+        results_masked_air: The same for the air run.
+        setup: Dict from `normalize_surface_setup` (with complete and consistent geometry).
+        contribution_stats: Output of `compute_contribution_stats`.
+        xbin: Uniform spatial grid [mm].
+        z0: Position [mm] of the source plane.
+        sigma_0_angle: Initial angular sigma [mrad].
+        sigma_0_space: Initial spatial sigma [mm].
+        sigma_0_theta: Initial theta sigma [mrad].
+        covariance0_x: Initial position-angle covariance in x [mm*mrad].
+        covariance0_y: Initial position-angle covariance in y [mm*mrad].
+        profile_pdf_store_vacuum: Optional dict filled with the deconvolved profiles of the vacuum run. Default: None.
+        profile_pdf_store_air: Optional dict filled with the deconvolved profiles of the air run. Default: None.
+
+    Returns:
+        Dict with the tables `scatterers_comparison`, `direct_methods_comparison`, `inverse_methods_comparison` (vacuum), `direct_methods_comparison_withair`, `direct_methods_comparison_withair_angle`, `inverse_methods_comparison_withair` (air), `sigma_scatter_attr_withair` and the measured sigmas (`sigma_meas_<xp|yp|x|y|theta>_<vacuum|air>`, source first).
+    """
+    if covariance0_x is None or covariance0_y is None:
+        raise ValueError("The initial covariances covariance0_x and covariance0_y are required.")
+    positions_mm = 10.0 * np.asarray(setup["positions_cm"], dtype=float)
+    covariance0 = {"xp": float(covariance0_x), "yp": float(covariance0_y)}
+
+    def prepend(results):
+        values = {key: np.asarray([r[key] for r in results], dtype=float)
+                  for key in ("sigma_xp", "sigma_yp", "sigma_x", "sigma_y", "sigma_theta")}
+        sources = {"sigma_xp": sigma_0_angle, "sigma_yp": sigma_0_angle, "sigma_x": sigma_0_space,
+                   "sigma_y": sigma_0_space, "sigma_theta": sigma_0_theta}
+        return {key: np.insert(values[key], 0, sources[key]) for key in values}
+
+    measured = {"vacuum": prepend(results_masked_vacuum), "air": prepend(results_masked_air)}
+    included = {"vacuum": ("vacuum",), "air": ("vacuum", "air")}
+    stores = {"vacuum": profile_pdf_store_vacuum, "air": profile_pdf_store_air}
+    methods, kicks_used = {}, {}
+    for run in ("vacuum", "air"):
+        methods[run] = {}
+        for plane in ("xp", "yp"):
+            z_kicks, sigma_kicks, segments, _ = build_contribution_model(setup, contribution_stats, plane, included[run])
+            kicks_used[(run, plane)] = sigma_kicks
+            methods[run][plane] = run_air_methods(
+                z_kicks=z_kicks, sigma_kicks_angle=sigma_kicks, air_segments=segments,
+                sigma_0_space=sigma_0_space, sigma_0_angle=sigma_0_angle,
+                sigma_meas_angle=measured[run]["sigma_xp" if plane == "xp" else "sigma_yp"],
+                sigma_meas_space=measured[run]["sigma_x" if plane == "xp" else "sigma_y"],
+                xbin=xbin, z0=z0, positions_scoring_mm=positions_mm,
+                deconvolution_verbose=False, covariance0=covariance0[plane],
+            )
+        if stores[run] is not None:
+            stores[run].update({
+                "xgrid_mm": np.array(xbin, dtype=float, copy=True),
+                "z_cm": np.asarray(methods[run]["xp"]["Zout_deconv"], dtype=float) / 10.0,
+                "pdf_deconvolved": {
+                    "x": np.array(methods[run]["xp"]["pdf_deconv"], dtype=float, copy=True),
+                    "y": np.array(methods[run]["yp"]["pdf_deconv"], dtype=float, copy=True),
+                },
+            })
+
+    labels = [f"{z0 / 10.0:.1f} cm", *[f"{z / 10.0:.1f} cm" for z in positions_mm]]
+    mv, ma = measured["vacuum"], measured["air"]
+    vac = methods["vacuum"]
+    direct = pd.DataFrame({
+        ("", "Scoring surfaces"): labels,
+        ("FROM INTEGRAL DATASET", "STD in x (mm)"): mv["sigma_x"],
+        ("FROM INTEGRAL DATASET", "STD in y (mm)"): mv["sigma_y"],
+        ("FROM SUM OF SQUARES", "STD in x (mm)"): vac["xp"]["space_prop"],
+        ("FROM SUM OF SQUARES", "STD in y (mm)"): vac["yp"]["space_prop"],
+        ("FROM CONVOLUTION", "STD in x (mm)"): vac["xp"]["space_conv"],
+        ("FROM CONVOLUTION", "STD in y (mm)"): vac["yp"]["space_conv"],
+        ("FROM STATE SPACE", "STD in x (mm)"): vac["xp"]["space_ss"],
+        ("FROM STATE SPACE", "STD in y (mm)"): vac["yp"]["space_ss"],
+    })
+    direct.columns = pd.MultiIndex.from_tuples(direct.columns)
+    inverse = pd.DataFrame({
+        ("", "Scoring surfaces"): labels,
+        ("FROM DIFFERENCE OF SQUARES", "STD in x (mm)"): vac["xp"]["space_dq"],
+        ("FROM DIFFERENCE OF SQUARES", "STD in y (mm)"): vac["yp"]["space_dq"],
+        ("FROM DECONVOLUTION", "STD in x (mm)"): vac["xp"]["space_deconv"],
+        ("FROM DECONVOLUTION", "STD in y (mm)"): vac["yp"]["space_deconv"],
+        ("FROM STATE SPACE", "STD in x (mm)"): vac["xp"]["space_ss_inv"],
+        ("FROM STATE SPACE", "STD in y (mm)"): vac["yp"]["space_ss_inv"],
+    })
+    inverse.columns = pd.MultiIndex.from_tuples(inverse.columns)
+
+    air = methods["air"]
+    z_out = air["xp"]["Zout_prop"]
+    direct_air = pd.DataFrame({
+        ("IN SPACE", "", "Scoring surfaces"): z_out,
+        ("IN SPACE", "FROM INTEGRAL DATASET", "STD in x (mm)"): ma["sigma_x"],
+        ("IN SPACE", "FROM INTEGRAL DATASET", "STD in y (mm)"): ma["sigma_y"],
+        ("IN SPACE", "FROM SUM OF SQUARES", "STD in x (mm)"): air["xp"]["space_prop"],
+        ("IN SPACE", "FROM SUM OF SQUARES", "STD in y (mm)"): air["yp"]["space_prop"],
+        ("IN SPACE", "FROM CONVOLUTION", "STD in x (mm)"): air["xp"]["space_conv"],
+        ("IN SPACE", "FROM CONVOLUTION", "STD in y (mm)"): air["yp"]["space_conv"],
+        ("IN SPACE", "FROM STATE SPACE", "STD in x (mm)"): air["xp"]["space_ss"],
+        ("IN SPACE", "FROM STATE SPACE", "STD in y (mm)"): air["yp"]["space_ss"],
+    })
+    direct_air.columns = pd.MultiIndex.from_tuples(direct_air.columns)
+    inverse_air = pd.DataFrame({
+        ("IN SPACE", "", "Scoring surfaces"): z_out,
+        ("IN SPACE", "FROM DIFFERENCE OF SQUARES", "STD in x (mm)"): air["xp"]["space_dq"],
+        ("IN SPACE", "FROM DIFFERENCE OF SQUARES", "STD in y (mm)"): air["yp"]["space_dq"],
+        ("IN SPACE", "FROM DECONVOLUTION", "STD in x (mm)"): air["xp"]["space_deconv"],
+        ("IN SPACE", "FROM DECONVOLUTION", "STD in y (mm)"): air["yp"]["space_deconv"],
+        ("IN SPACE", "FROM INVERSE STATE SPACE", "STD in x (mm)"): air["xp"]["space_ss_inv"],
+        ("IN SPACE", "FROM INVERSE STATE SPACE", "STD in y (mm)"): air["yp"]["space_ss_inv"],
+    })
+    inverse_air.columns = pd.MultiIndex.from_tuples(inverse_air.columns)
+    direct_air_angle = pd.DataFrame({
+        ("IN ANGLE", "", "Scoring surfaces"): z_out,
+        ("IN ANGLE", "FROM INTEGRAL DATASET", "STD in x' (mrad)"): ma["sigma_xp"],
+        ("IN ANGLE", "FROM INTEGRAL DATASET", "STD in y' (mrad)"): ma["sigma_yp"],
+        ("IN ANGLE", "FROM SUM OF SQUARES", "STD in x' (mrad)"): air["xp"]["angle_prop"],
+        ("IN ANGLE", "FROM SUM OF SQUARES", "STD in y' (mrad)"): air["yp"]["angle_prop"],
+        ("IN ANGLE", "FROM CONVOLUTION", "STD in x' (mrad)"): air["xp"]["angle_conv"],
+        ("IN ANGLE", "FROM CONVOLUTION", "STD in y' (mrad)"): air["yp"]["angle_conv"],
+    })
+    direct_air_angle.columns = pd.MultiIndex.from_tuples(direct_air_angle.columns)
+
+    rows = {("", "Scatterers"): list(setup["names"])}
+    for plane, symbol in (("xp", "x'"), ("yp", "y'")):
+        items = contribution_stats[plane]["contributions"]
+        rows[("FROM INTEGRAL DATASET (variation of STDs)", f"In {symbol} (mrad)")] = [c["angle_std"] for c in items]
+        rows[("FROM DIFFERENTIAL DATASET (STD of variations)", f"In {symbol} (mrad)")] = [c["angle_variation_std"] for c in items]
+    rows[("FROM INTEGRAL DATASET (variation of STDs)", "In theta (mrad)")] = [
+        c["theta_std"] for c in contribution_stats["xp"]["contributions"]]
+    scatterers = pd.DataFrame(rows)
+    scatterers.columns = pd.MultiIndex.from_tuples(scatterers.columns)
+
+    result = {
+        "scatterers_comparison": scatterers,
+        "direct_methods_comparison": direct,
+        "inverse_methods_comparison": inverse,
+        "direct_methods_comparison_withair": direct_air,
+        "direct_methods_comparison_withair_angle": direct_air_angle,
+        "inverse_methods_comparison_withair": inverse_air,
+        "sigma_scatter_attr_withair": {plane: kicks_used[("air", plane)] for plane in ("xp", "yp")},
+    }
+    for run in ("vacuum", "air"):
+        for key, name in (("sigma_xp", "xp"), ("sigma_yp", "yp"), ("sigma_x", "x"), ("sigma_y", "y"), ("sigma_theta", "theta")):
+            result[f"sigma_meas_{name}_{run}"] = measured[run][key]
+    return result
+
+def legacy_four_surface_parameters():
+    """
+    Names, sources and air lengths of the original configuration (window, nozzle, 60 cm of air, 100 cm of air).
+
+    Returns:
+        Dict with `contribution_names`, `contribution_sources` and `air_lengths_mm`, ready to be merged into a parameter dict.
+    """
+    return {
+        "contribution_names": list(LEGACY_CONTRIBUTION_NAMES),
+        "contribution_sources": list(LEGACY_CONTRIBUTION_SOURCES),
+        "air_lengths_mm": list(LEGACY_AIR_LENGTHS_BY_CONTRIBUTION_MM),
+        "contribution_kinds": list(LEGACY_CONTRIBUTION_KINDS),
+        "contribution_centers_cm": list(LEGACY_CONTRIBUTION_CENTERS_CM),
+        "contribution_lengths_mm": list(LEGACY_CONTRIBUTION_LENGTHS_MM),
+    }
+
+
+def contribution_table_rows(setup):
+    """
+    One dict per contribution (index, name, source, air length, bounding surfaces) for tables and the GUI.
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+
+    Returns:
+        List of dicts.
+    """
+    return [{
+        "index": k + 1, "name": setup["names"][k], "source": setup["sources"][k],
+        "air_length_mm": setup["air_lengths_mm"][k],
+        "kind": setup["kinds"][k], "center_cm": setup["centers_cm"][k], "length_mm": setup["lengths_mm"][k],
+        "from_surface": k if k >= 1 else None, "to_surface": k + 1,
+    } for k in range(setup["n_surfaces"])]
+
+
+def indices_by_source(setup, source):
+    """
+    0-based indices of the contributions measured in the given run.
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+        source: 'vacuum' or 'air'.
+
+    Returns:
+        List of integers.
+    """
+    return [k for k, value in enumerate(setup["sources"]) if value == source]
+
+
+def _diff_quadrature(values, k):
+    """
+    sqrt(values[k]**2 - values[k-1]**2), or values[0] for k = 0; NaN if the argument is negative.
+
+    Args:
+        values: Cumulative values along the surfaces.
+        k: 0-based index.
+
+    Returns:
+        Float.
+    """
+    square = values[k] ** 2 - (values[k - 1] ** 2 if k >= 1 else 0.0)
+    return float(np.sqrt(square)) if square >= 0 else float("nan")
+
+
+def air_ranges(setup):
+    """
+    All contiguous ranges (a, b), 0-based and inclusive, of contributions: n*(n+1)/2 ranges.
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+
+    Returns:
+        List of (first, last) tuples.
+    """
+    n = setup["n_surfaces"]
+    return [(a, b) for a in range(n) for b in range(a, n)]
+
+
+def air_range_label(setup, a, b):
+    """
+    Readable label of the range of contributions a..b.
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+        a: First contribution (0-based).
+        b: Last contribution (0-based).
+
+    Returns:
+        String.
+    """
+    return setup["names"][a] if a == b else f"{setup['names'][a]} -> {setup['names'][b]}"
+
+
+def air_range_from_cumulative(setup, a, b, vacuum_cum, air_cum):
+    """
+    Air-only angular scattering of the contributions a..b from the cumulative sigmas of the two runs: the quadrature difference of the air run between the ends of the range, minus the scattering of the solid contributions of the range (source 'vacuum') measured in the vacuum run.
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+        a: First contribution (0-based).
+        b: Last contribution (0-based).
+        vacuum_cum: Cumulative sigmas along the surfaces in the vacuum run.
+        air_cum: Cumulative sigmas along the surfaces in the air run.
+
+    Returns:
+        Float [same unit as the sigmas]; NaN if the argument of the square root is negative.
+    """
+    vacuum_cum = np.asarray(vacuum_cum, dtype=float)
+    air_cum = np.asarray(air_cum, dtype=float)
+    square = air_cum[b] ** 2 - (air_cum[a - 1] ** 2 if a >= 1 else 0.0)
+    for k in range(a, b + 1):
+        if setup["sources"][k] == "vacuum":
+            square -= vacuum_cum[k] ** 2 - (vacuum_cum[k - 1] ** 2 if k >= 1 else 0.0)
+    return float(np.sqrt(square)) if square >= 0 else float("nan")
+
+
+def air_range_from_variations(setup, a, b, vacuum_var, air_var):
+    """
+    Same as `air_range_from_cumulative`, from the sigmas of the variations between consecutive surfaces (independent contributions: the squares are added).
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+        a: First contribution (0-based).
+        b: Last contribution (0-based).
+        vacuum_var: Sigmas of the variations in the vacuum run, one per surface.
+        air_var: Sigmas of the variations in the air run, one per surface.
+
+    Returns:
+        Float; NaN if the argument of the square root is negative.
+    """
+    vacuum_var = np.asarray(vacuum_var, dtype=float)
+    air_var = np.asarray(air_var, dtype=float)
+    square = float(np.sum(air_var[a:b + 1] ** 2))
+    for k in range(a, b + 1):
+        if setup["sources"][k] == "vacuum":
+            square -= vacuum_var[k] ** 2
+    return float(np.sqrt(square)) if square >= 0 else float("nan")
+
+
+def air_range_length_mm(setup, a, b):
+    """
+    Air length [mm] of the range a..b (sum over its contributions).
+
+    Args:
+        setup: Dict from `normalize_surface_setup`.
+        a: First contribution (0-based).
+        b: Last contribution (0-based).
+
+    Returns:
+        Float, or None if the length of one contribution is unknown.
+    """
+    lengths = setup["air_lengths_mm"][a:b + 1]
+    return None if any(length is None for length in lengths) else float(sum(lengths))
+
+
+def compute_contribution_stats(dataframe_std, setup, verbose=True):
+    """
+    Angular contribution of every material between the scoring surfaces, for x' and y' (generalization of `compute_all_stats` to any number of surfaces).
+
+    Args:
+        dataframe_std: Table from `generate_comparison_dataframe` (one row per surface, columns such as 'STD(xp) Vacuum', 'STD(delta xp) Air', 'STD (theta) Vacuum').
+        setup: Dict from `normalize_surface_setup`.
+        verbose: If True, print the contributions and the air checks. Default: True.
+
+    Returns:
+        {'xp': {...}, 'yp': {...}}; each value has `contributions` (one dict per contribution with name, source, angle_std, theta_std, angle_variation_std, theta_variation_std, in mrad) and `air_ranges` (one dict per range of contributions with first, last, label, length_mm, value, value_delta in mrad, check, check_delta in mrad/sqrt(mm), None if the length is unknown).
+    """
+    n = setup["n_surfaces"]
+    if len(dataframe_std) != n:
+        raise ValueError(f"The table has {len(dataframe_std)} rows but {n} scoring surfaces are configured.")
+    names, sources = setup["names"], setup["sources"]
+    runs = ("Vacuum", "Air")
+    result = {}
+    for attr in ("xp", "yp"):
+        cum = {r: np.asarray(dataframe_std[f"STD({attr}) {r}"], dtype=float) for r in runs}
+        theta = {r: np.asarray(dataframe_std[f"STD (theta) {r}"], dtype=float) for r in runs}
+        var = {r: np.asarray(dataframe_std[f"STD(delta {attr}) {r}"], dtype=float) for r in runs}
+        var_theta = {r: np.asarray(dataframe_std[f"STD (variation theta) {r}"], dtype=float) for r in runs}
+        contributions = []
+        for k in range(n):
+            run = "Vacuum" if sources[k] == "vacuum" else "Air"
+            contributions.append({
+                "name": names[k], "source": sources[k],
+                "angle_std": _diff_quadrature(cum[run], k),
+                "theta_std": _diff_quadrature(theta[run], k),
+                "angle_variation_std": float(var[run][k]),
+                "theta_variation_std": float(var_theta[run][k]),
+            })
+        ranges = []
+        for a, b in air_ranges(setup):
+            length = air_range_length_mm(setup, a, b)
+            value = air_range_from_cumulative(setup, a, b, cum["Vacuum"], cum["Air"])
+            value_delta = air_range_from_variations(setup, a, b, var["Vacuum"], var["Air"])
+            ranges.append({
+                "first": a, "last": b, "label": air_range_label(setup, a, b), "length_mm": length,
+                "value": value, "value_delta": value_delta,
+                "check": None if length is None else value / math.sqrt(length),
+                "check_delta": None if length is None else value_delta / math.sqrt(length),
+            })
+        result[attr] = {"contributions": contributions, "air_ranges": ranges}
+        if verbose:
+            print(f"Standard deviations in {attr[0]}' [mrad]:")
+            for c in contributions:
+                print(f"  {c['name']} (from the {c['source']} run): from the fit {c['angle_std']:.15e}, "
+                      f"from the variations {c['angle_variation_std']:.15e}")
+            for r in ranges:
+                if r["check"] is not None:
+                    print(f"  Air check [mrad/sqrt(mm)] on {r['label']} ({r['length_mm']:g} mm): "
+                          f"{r['check']:.15e} (fit), {r['check_delta']:.15e} (variations)")
+    return result
+
+
+def legacy_stats_angle(stats, setup):
+    """
+    Old-style `stats_angle` dict (window_*, nozzle_* / nozzle_ripple_*, air_133 ... air_1893) built from the new statistics, for the parts of the library not yet moved to the new structure. Only for four scoring surfaces.
+
+    Args:
+        stats: Output of `compute_contribution_stats`.
+        setup: Dict from `normalize_surface_setup`.
+
+    Returns:
+        Dict {'xp': {...}, 'yp': {...}} with the old keys. Raises ValueError if the setup does not have four surfaces.
+    """
+    if setup["n_surfaces"] != 4:
+        raise ValueError("The old stats_angle structure exists only for four scoring surfaces.")
+    legacy = {}
+    for attr, data in stats.items():
+        window, nozzle = data["contributions"][0], data["contributions"][1]
+        key = "nozzle_ripple" if setup["ripple_filters"] else "nozzle"
+        out = {
+            "window_angle_std": window["angle_std"], "window_theta_std": window["theta_std"],
+            "window_angle_variation_std": window["angle_variation_std"],
+            "window_theta_variation_std": window["theta_variation_std"],
+            f"{key}_angle_std": nozzle["angle_std"], f"{key}_theta_std": nozzle["theta_std"],
+            f"{key}_angle_variation_std": nozzle["angle_variation_std"],
+            f"{key}_theta_variation_std": nozzle["theta_variation_std"],
+        }
+        for r in data["air_ranges"]:
+            mm = LEGACY_AIR_LENGTHS_MM[(r["first"], r["last"])]
+            out[f"air_{mm}"] = r["value"]
+            out[f"air_{mm}_delta"] = r["value_delta"]
+            out[f"check_{mm}"] = r["value"] / math.sqrt(mm)
+            out[f"check_{mm}_delta"] = r["value_delta"] / math.sqrt(mm)
+        legacy[attr] = out
+    return legacy
+
+
+########################################
 # 1. Functions for the pre-processing
 ########################################
 
@@ -125,25 +788,20 @@ def load_data(filepath, column_names):
     Read a whitespace-separated simulation output file into a DataFrame with the given column names.
 
     Args:
-        filepath: See the function body; the default is shown below.
+        filepath: Path of the file (quotes and spaces around the path are removed).
         column_names: Column names of the input file.
 
     Returns:
-        DataFrame, or None if the file is missing or unreadable.
+        DataFrame, or None if the file is missing or unreadable (the reason is printed).
     """
-    try:
-        df = pd.read_csv(
-            filepath,
-            delim_whitespace=True,
-            header=None,
-            names=column_names,
-        )
-        return df
-    except FileNotFoundError:
-        print(f"Not found")
+    path = Path(str(filepath).strip().strip('"').strip("'")).expanduser()
+    if not path.is_file():
+        print(f"File not found: {path}  (current folder: {Path.cwd()})")
         return None
-    except Exception:
-        print(f"error")
+    try:
+        return pd.read_csv(path, sep=r"\s+", header=None, names=column_names)
+    except Exception as exc:
+        print(f"Error while reading {path}: {exc}")
         return None
 
 
@@ -206,6 +864,14 @@ def assign_scoring_surface(df, positions, tolerance):
 
         df.loc[mask_near, 'scoring_surface'] = position
 
+    for position in positions:
+        if not (df['scoring_surface'] == position).any():
+            found = np.sort(df['scoring position'].round(3).unique())[:10]
+            raise ValueError(
+                f"No row of the file is within {tolerance} cm of the scoring surface z = {position} cm. "
+                f"z values found in the file (first 10): {found.tolist()}"
+            )
+
     unassigned_mask = df['scoring_surface'].isnull()
     no_position_count = unassigned_mask.sum()
     if no_position_count > 0:
@@ -255,6 +921,14 @@ def build_sequential_particles(df, label, positions_scoring):
 
     df_particles = df_new.dropna(subset=["particle_id"]).copy()
     df_particles["particle_id"] = df_particles["particle_id"].astype(int)
+
+    if df_particles.empty:
+        counts = df[surface_col].value_counts(dropna=False).sort_index()
+        raise ValueError(
+            f"{label}: no particle visits the scoring surfaces {list(pattern)} in this order "
+            f"(each particle must have one row per surface, in consecutive rows).\n"
+            f"Rows found per surface (NaN = no surface matched within the tolerance):\n{counts.to_string()}"
+        )
 
     df_dropped = df_new[df_new["particle_id"].isna()].copy()
     dropped_indices = df_dropped.index
@@ -2239,49 +2913,64 @@ def get_histogram_and_fit(
 
     return result
 
-def energy_fit_function_for_surface(z_position, positions_scoring, ripple_filters):
+def _surface_index(z_position, positions_scoring):
     """
-    Choose the energy-loss fit for a surface: Landau-Gaussian (`langau_curve`) without ripple filters or at the first surface, symmetric triangular otherwise.
+    Index (0-based) of the scoring surface at `z_position`, or None if no surface is at that position.
 
     Args:
-        z_position: Scoring-surface position (same units as `scoring_surface`).
+        z_position: Scoring-surface position (same units as `positions_scoring`).
         positions_scoring: Scoring-surface positions [cm], in beam order.
-        ripple_filters: True if the ripple filters are in the beam line.
+
+    Returns:
+        Integer index or None.
+    """
+    positions = np.asarray(positions_scoring, dtype=float)
+    hits = np.flatnonzero(np.isclose(positions, float(z_position), rtol=0, atol=1e-9))
+    return int(hits[0]) if hits.size else None
+
+
+def energy_fit_function_for_surface(z_position, positions_scoring, ripple_filters):
+    """
+    Choose the energy-loss fit for a surface: Landau-Gaussian (`langau_curve`) for the surfaces before the contribution that contains the ripple filters (or when there are no ripple filters), symmetric triangular from that contribution on.
+
+    Args:
+        z_position: Scoring-surface position (same units as `positions_scoring`).
+        positions_scoring: Scoring-surface positions [cm], in beam order.
+        ripple_filters: False/None for no ripple filters; True for ripple filters in the second contribution (the original configuration); an integer k >= 1 for ripple filters in contribution k (the material between surface k-1 and surface k).
 
     Returns:
         Fit function (callable).
     """
-    if not ripple_filters:
+    contribution = ripple_contribution_from_flag(ripple_filters)
+    if contribution is None:
         return langau_curve
-
-    first_surface = positions_scoring[0]
-    if np.isclose(z_position, first_surface, rtol=0, atol=1e-9):
+    index = _surface_index(z_position, positions_scoring)
+    if index is not None and index < contribution - 1:
         return langau_curve
     return triangular_symmetric_curve
 
 
 def energy_fit_function_for_surface_diff(z_position, positions_scoring, ripple_filters):
     """
-    Same choice as `energy_fit_function_for_surface`, used for the energy-loss variation between surfaces.
+    Same choice as `energy_fit_function_for_surface`, used for the energy-loss variation between surfaces: the symmetric triangular fit is used only at the surface that closes the contribution containing the ripple filters.
 
     Args:
-        z_position: Scoring-surface position (same units as `scoring_surface`).
+        z_position: Scoring-surface position (same units as `positions_scoring`).
         positions_scoring: Scoring-surface positions [cm], in beam order.
-        ripple_filters: True if the ripple filters are in the beam line.
+        ripple_filters: False/None for no ripple filters; True for ripple filters in the second contribution; an integer k >= 1 for ripple filters in contribution k.
 
     Returns:
         Fit function (callable).
     """
-    if not ripple_filters:
+    contribution = ripple_contribution_from_flag(ripple_filters)
+    if contribution is None:
         return langau_curve
-
-    second_surface = positions_scoring[1]
-    if not np.isclose(z_position, second_surface, rtol=0, atol=1e-9):
-        return langau_curve
-    return triangular_symmetric_curve
+    if _surface_index(z_position, positions_scoring) == contribution - 1:
+        return triangular_symmetric_curve
+    return langau_curve
 
 
-########################################
+########
 # 4. Helpers for the 3D plots and Twiss parameters analysis
 ########################################
 
@@ -8421,7 +9110,7 @@ def analyze_dataset(
                 for column in ranges
             }
             if label == "Air" and np.isclose(
-                position, positions_scoring[3]
+                position, positions_scoring[-1]
             ):
                 for observable, column in (
                     ("x_prime", "delta_xp"),
@@ -18780,25 +19469,24 @@ def triangular_symmetric_curve_light(
 
 def energy_fit_function_for_surface_diff_light(z_position, positions_scoring, ripple_filters):
     """
-    Same choice as `energy_fit_function_for_surface`, used for the energy-loss variation between surfaces.
+    Same choice as `energy_fit_function_for_surface_diff`, used for the energy-loss variation between surfaces.
 
     Light-analysis copy of `energy_fit_function_for_surface_diff` (same code as the complete version). It is renamed because it depends on functions whose light versions differ from the complete ones.
 
     Args:
-        z_position: Scoring-surface position (same units as `scoring_surface`).
+        z_position: Scoring-surface position (same units as `positions_scoring`).
         positions_scoring: Scoring-surface positions [cm], in beam order.
-        ripple_filters: True if the ripple filters are in the beam line.
+        ripple_filters: False/None for no ripple filters; True for ripple filters in the second contribution; an integer k >= 1 for ripple filters in contribution k.
 
     Returns:
         Fit function (callable).
     """
-    if not ripple_filters:
+    contribution = ripple_contribution_from_flag(ripple_filters)
+    if contribution is None:
         return langau_curve_light
-
-    second_surface = positions_scoring[1]
-    if not np.isclose(z_position, second_surface, rtol=0, atol=1e-9):
-        return langau_curve_light
-    return triangular_symmetric_curve_light
+    if _surface_index(z_position, positions_scoring) == contribution - 1:
+        return triangular_symmetric_curve_light
+    return langau_curve_light
 
 
 def apply_dataset_cleaning_cut_light(
@@ -19503,18 +20191,18 @@ def _get_library(library_module=None):
 
 def _sequential_particles_fast(frame, positions):
     """
-    Keep only the particles that cross all four scoring surfaces in order: a particle is a run of four consecutive rows with the four surfaces in the order of `positions`. Adds a `particle_id` column.
+    Keep only the particles that cross all the scoring surfaces in order: a particle is a run of N consecutive rows with the N surfaces in the order of `positions`. Adds a `particle_id` column.
 
     Args:
         frame: DataFrame with a `scoring_surface` column, in file order.
-        positions: The four distinct surface positions, in crossing order.
+        positions: The N >= 1 distinct surface positions, in crossing order.
 
     Returns:
-        Copy of the selected rows with `particle_id` (1, 2, ...). Raises ValueError if the surfaces are not four distinct values or no complete sequence is found.
+        Copy of the selected rows with `particle_id` (1, 2, ...). Raises ValueError if there is no surface, if the surfaces are not distinct or if no complete sequence is found.
     """
     pattern = np.asarray(positions, dtype=float)
-    if len(pattern) != 4 or len(np.unique(pattern)) != 4:
-        raise ValueError("Exactly four distinct scoring surfaces are required.")
+    if len(pattern) < 1 or len(np.unique(pattern)) != len(pattern):
+        raise ValueError("At least one scoring surface is required and the surfaces must be distinct.")
     values = frame["scoring_surface"].to_numpy(dtype=float)
     starts = np.flatnonzero(values == pattern[0])
     starts = starts[starts+len(pattern) <= len(values)]
@@ -19523,7 +20211,7 @@ def _sequential_particles_fast(frame, positions):
         valid &= values[starts+offset] == surface
     starts = starts[valid]
     if not len(starts):
-        raise ValueError("No complete four-surface particle sequences survived.")
+        raise ValueError(f"No complete sequence of the {len(pattern)} scoring surfaces survived.")
     indices = (starts[:, None]+np.arange(len(pattern))).ravel()
     selected = frame.iloc[indices].copy()
     selected["particle_id"] = np.repeat(np.arange(1, len(starts)+1), len(pattern))
@@ -19532,13 +20220,13 @@ def _sequential_particles_fast(frame, positions):
 
 def _validate_parameters(p):
     """
-    Check that the parameters of the table-only analysis are complete and valid: required keys present, four finite increasing scoring surfaces, positive finite tolerance, `nRows` None or a positive integer.
+    Check that the parameters of the table-only analysis are complete and valid: required keys present, at least one finite increasing scoring surface (names, sources and ripple-filter contribution are checked by `normalize_surface_setup`), positive finite tolerance, `nRows` None or a positive integer.
 
     Args:
         p: Parameter dict.
 
     Returns:
-        List with the four scoring-surface positions. Raises KeyError or ValueError.
+        List with the scoring-surface positions. Raises KeyError or ValueError.
     """
     required = ["column_names", "positions_scoring", "tolerance", "rest_energy",
                 "kinetic_energy", "z", "X0", "K", "Z_A_water",
@@ -19546,15 +20234,13 @@ def _validate_parameters(p):
     missing = [key for key in required if key not in p]
     if missing:
         raise KeyError(f"Missing table-only parameters: {missing}")
-    positions = np.asarray(p["positions_scoring"], dtype=float)
-    if positions.shape != (4,) or not np.isfinite(positions).all() or not (np.diff(positions) > 0).all():
-        raise ValueError("positions_scoring must contain the same four strictly increasing surfaces as run_whole: window, nozzle, 60 cm air, 100 cm air.")
+    setup = normalize_surface_setup(p)
     if not np.isfinite(float(p["tolerance"])) or float(p["tolerance"]) <= 0:
         raise ValueError("tolerance must be positive and finite.")
     nrows = p.get("nRows")
     if nrows is not None and (isinstance(nrows, bool) or not isinstance(nrows, (int, np.integer)) or nrows <= 0):
         raise ValueError("nRows must be a positive integer or None.")
-    return list(positions)
+    return list(setup["positions_cm"])
 
 
 def _read_and_fit(file, label, p, indices, lib):
@@ -19608,7 +20294,9 @@ def _read_and_fit(file, label, p, indices, lib):
             raise ValueError(f"{label}: no paired cleaned variations at {position} cm")
         sigma_xp = float(lib.gaussian_curve_light(variation_surface, "delta_xp")[4])
         sigma_yp = float(lib.gaussian_curve_light(variation_surface, "delta_yp")[4])
-        fit = lib.energy_fit_function_for_surface_diff_light(position, positions, bool(p["ripple_filters"]))
+        setup = normalize_surface_setup(p)
+        fit = lib.energy_fit_function_for_surface_diff_light(
+            position, positions, setup["ripple_contribution"] if setup["ripple_filters"] else False)
         binning = lib.make_auto_binning_from_dataframe_light(df=variations, column="delta_energy")
         kwargs = {"binning": binning}
         if fit is lib.langau_curve_light:
@@ -19634,20 +20322,23 @@ def _read_and_fit(file, label, p, indices, lib):
 
 def run_whole_scatterers_only(file_vacuum, file_air, constant_parameters, *, library_module=None):
     """
-    Table-only analysis of one case: from the vacuum and air files it returns only the scatterers table (angular contributions, energy contributions and equivalent thicknesses of window, nozzle and the two air layers), without plots or the full run_whole pipeline.
+    Table-only analysis of one case: from the vacuum and air files it returns only the scatterers table (angular contributions, energy contributions and equivalent thicknesses of every material between the scoring surfaces), without plots or the full run_whole pipeline.
+
+    The number of scoring surfaces N (at least 1) is the length of `positions_scoring`; there are N contributions: the material before surface 1 and the material between consecutive surfaces. Each contribution is measured in the run given by `contribution_sources` ('vacuum' by default, or 'air') and is named by `contribution_names` (default 'Material before surface 1', 'Material between surface 1 and 2', ...).
 
     Args:
-        file_vacuum: Path of the vacuum-run dataset.
-        file_air: Path of the air-run dataset.
+        file_vacuum: Path of the vacuum-run dataset (may be None if no contribution has source 'vacuum').
+        file_air: Path of the air-run dataset (may be None if no contribution has source 'air').
         constant_parameters: Parameter dict (see `_validate_parameters`); it is copied, not modified.
         library_module: Module providing the analysis functions; None means this module. Default: None.
 
     Returns:
-        Dict {`export_table_scatterers`: DataFrame with the 11 columns of `TABLE_COLUMNS` and 4 rows (VacWin, Nozzle [+ ripple filters], 100cmAir, 60cmAir)}.
+        Dict {`export_table_scatterers`: DataFrame with the 11 columns of `TABLE_COLUMNS` and N rows, in beam order}.
     """
     lib = _get_library(library_module)
     p = copy.deepcopy(constant_parameters)
     _validate_parameters(p)
+    setup = normalize_surface_setup(p)
     lib.configure_histogram_binning(p)
     particle = str(p["particle_type"]).strip().lower()
     if particle in ("proton", "protons"):
@@ -19656,18 +20347,25 @@ def run_whole_scatterers_only(file_vacuum, file_air, constant_parameters, *, lib
         p["particle_type"] = "carbon"
     else:
         raise ValueError(f"Unsupported particle_type: {particle!r}")
-    vacuum = _read_and_fit(file_vacuum, "Vacuum", p, (0, 1), lib)
-    air = _read_and_fit(file_air, "Air", p, (2, 3), lib)
+    fits = {}
+    for source, path, label in (("vacuum", file_vacuum, "Vacuum"), ("air", file_air, "Air")):
+        indices = indices_by_source(setup, source)
+        if not indices:
+            continue
+        if path is None or str(path) == "":
+            names = [setup["names"][k] for k in indices]
+            raise ValueError(f"The file of the {source} run is required: {names} are measured in the {source} run.")
+        fits.update(_read_and_fit(path, label, p, tuple(indices), lib))
     kinetic, rest = float(p["kinetic_energy"]), float(p["rest_energy"])
     if not np.isfinite([kinetic, rest]).all() or kinetic <= 0 or rest <= 0:
         raise ValueError("Positive finite kinetic and rest energies required.")
     pc = np.sqrt(kinetic**2+2*kinetic*rest)
     beta = pc/(rest+kinetic)
     gamma = 1/np.sqrt(1-beta**2)
-    profiles = [vacuum[0], vacuum[1], air[3], air[2]]
-    names = ["VacWin", "Nozzle + ripple filters" if p["ripple_filters"] else "Nozzle", "100cmAir", "60cmAir"]
     rows = []
-    for name, (xp, yp, theta, mpv, mean) in zip(names, profiles):
+    for k in range(setup["n_surfaces"]):
+        name = setup["names"][k]
+        xp, yp, theta, mpv, mean = fits[k]
         wet = lib.calc_equivalent_x(
             xp, yp, theta, pc, beta, float(p["z"]), float(p["X0"]), mpv,
             float(p["K"]), float(p["Z_A_water"]), float(p["rest_energy_electron"]),
@@ -22431,7 +23129,7 @@ def run_whole(file_vacuum, file_air, constant_parameters):
         constant_parameters: Dict of analysis parameters (see `get_default_parameters` in the matching streamlit module).
 
     Returns:
-        Dict with all tables, plots and metadata.
+        Dict with all tables, plots and metadata. `positions_scoring` can have any number N >= 1 of surfaces. The contributions (material between surfaces) have the names, the source run ("vacuum" or "air"), the kind ("point" or "distributed"), the centroid and, if distributed, the length set by `contribution_names`, `contribution_sources`, `contribution_kinds`, `contribution_centers_cm` and `contribution_lengths_mm` (see `normalize_surface_setup`). The direct and inverse methods use the original model for the original four contributions and the general model (`run_analysis_general`) otherwise; without the geometry of the contributions they are skipped (the related keys are None and `reconstruction_methods_note` says why). The comparison plots of all methods exist only for the original configuration.
     """
 
     # ============================================================
@@ -22601,6 +23299,33 @@ def run_whole(file_vacuum, file_air, constant_parameters):
 
     z_nozzle_start = -925.5
     z_nozzle_end = -705.5
+
+    # Scoring surfaces and contributions (any number of surfaces, at least one).
+    surface_setup = normalize_surface_setup(constant_parameters)
+    n_surfaces = surface_setup["n_surfaces"]
+
+    # The original four-contribution configuration (window, nozzle, 60 cm and 100 cm of air) keeps its
+    # dedicated reconstruction methods. Any other configuration uses the general model, built from the
+    # kind (point / distributed) and the centroid of every contribution.
+    full_methods = (
+        n_surfaces == 4
+        and list(surface_setup["sources"]) == list(LEGACY_CONTRIBUTION_SOURCES)
+    )
+    methods_available = full_methods
+    methods_note = ""
+    if not full_methods:
+        if surface_setup["geometry_ok"]:
+            geometry_problems = contribution_geometry_problems(surface_setup)
+            if geometry_problems:
+                raise ValueError(
+                    "Invalid geometry of the contributions: " + " ".join(geometry_problems)
+                )
+            methods_available = True
+        else:
+            methods_note = (
+                "give the kind (point / distributed), the centroid and, for the distributed ones, "
+                "the length of every contribution."
+            )
 
     # ============================================================
     # LOAD DATASETS
@@ -23023,47 +23748,93 @@ def run_whole(file_vacuum, file_air, constant_parameters):
         positions_scoring,
     )
 
-    stats_angle = compute_all_stats(
+    contribution_stats = compute_contribution_stats(
         dataframe_std,
-        ripple_filters=ripple_filters,
+        surface_setup,
+        verbose=True,
     )
+
+    if full_methods:
+        stats_angle = compute_all_stats(
+            dataframe_std,
+            ripple_filters=ripple_filters,
+        )
+    else:
+        stats_angle = None
 
     # ============================================================
     # VACUUM DIRECT/INVERSE RECONSTRUCTION METHODS
     # ============================================================
+    if full_methods:
 
-    (
-        scatterers_comparison,
-        direct_methods_comparison,
-        inverse_methods_comparison,
-        sigma_meas_xp_vacuum,
-        sigma_meas_yp_vacuum,
-        sigma_meas_x_vacuum,
-        sigma_meas_y_vacuum,
-        sigma_meas_theta_vacuum,
-        sigma_meas_xp_air,
-        sigma_meas_yp_air,
-        sigma_meas_x_air,
-        sigma_meas_y_air,
-        sigma_meas_theta_air,
-    ) = run_analysis(
-        results_masked_vacuum,
-        results_masked_air,
-        df_masked_vacuum,
-        stats_angle,
-        xbin,
-        xpbin,
-        z0,
-        sigma_0_angle,
-        sigma_0_space,
-        sigma_0_theta,
-        z_nozzle_start,
-        z_nozzle_end,
-        ripple_filters=ripple_filters,
-        covariance0_x=covariance0_x,
-        covariance0_y=covariance0_y,
-        profile_pdf_store=spatial_profile_data_vacuum,
-    )
+        (
+            scatterers_comparison,
+            direct_methods_comparison,
+            inverse_methods_comparison,
+            sigma_meas_xp_vacuum,
+            sigma_meas_yp_vacuum,
+            sigma_meas_x_vacuum,
+            sigma_meas_y_vacuum,
+            sigma_meas_theta_vacuum,
+            sigma_meas_xp_air,
+            sigma_meas_yp_air,
+            sigma_meas_x_air,
+            sigma_meas_y_air,
+            sigma_meas_theta_air,
+        ) = run_analysis(
+            results_masked_vacuum,
+            results_masked_air,
+            df_masked_vacuum,
+            stats_angle,
+            xbin,
+            xpbin,
+            z0,
+            sigma_0_angle,
+            sigma_0_space,
+            sigma_0_theta,
+            z_nozzle_start,
+            z_nozzle_end,
+            ripple_filters=ripple_filters,
+            covariance0_x=covariance0_x,
+            covariance0_y=covariance0_y,
+            profile_pdf_store=spatial_profile_data_vacuum,
+        )
+    elif methods_available:
+        general = run_analysis_general(
+            results_masked_vacuum,
+            results_masked_air,
+            surface_setup,
+            contribution_stats,
+            xbin,
+            z0,
+            sigma_0_angle,
+            sigma_0_space,
+            sigma_0_theta,
+            covariance0_x,
+            covariance0_y,
+            profile_pdf_store_vacuum=spatial_profile_data_vacuum,
+            profile_pdf_store_air=spatial_profile_data_air,
+        )
+        scatterers_comparison = general["scatterers_comparison"]
+        direct_methods_comparison = general["direct_methods_comparison"]
+        inverse_methods_comparison = general["inverse_methods_comparison"]
+        sigma_meas_xp_vacuum = general["sigma_meas_xp_vacuum"]
+        sigma_meas_yp_vacuum = general["sigma_meas_yp_vacuum"]
+        sigma_meas_x_vacuum = general["sigma_meas_x_vacuum"]
+        sigma_meas_y_vacuum = general["sigma_meas_y_vacuum"]
+        sigma_meas_theta_vacuum = general["sigma_meas_theta_vacuum"]
+        sigma_meas_xp_air = general["sigma_meas_xp_air"]
+        sigma_meas_yp_air = general["sigma_meas_yp_air"]
+        sigma_meas_x_air = general["sigma_meas_x_air"]
+        sigma_meas_y_air = general["sigma_meas_y_air"]
+        sigma_meas_theta_air = general["sigma_meas_theta_air"]
+        direct_methods_comparison_withair = general["direct_methods_comparison_withair"]
+        direct_methods_comparison_withair_angle = general["direct_methods_comparison_withair_angle"]
+        inverse_methods_comparison_withair = general["inverse_methods_comparison_withair"]
+        sigma_scatter_attr_withair = general["sigma_scatter_attr_withair"]
+    else:
+        print("Reconstruction and prediction methods skipped: " + methods_note)
+        scatterers_comparison = direct_methods_comparison = inverse_methods_comparison = sigma_meas_xp_vacuum = sigma_meas_yp_vacuum = sigma_meas_x_vacuum = sigma_meas_y_vacuum = sigma_meas_theta_vacuum = sigma_meas_xp_air = sigma_meas_yp_air = sigma_meas_x_air = sigma_meas_y_air = sigma_meas_theta_air = direct_methods_comparison_withair = direct_methods_comparison_withair_angle = inverse_methods_comparison_withair = sigma_scatter_attr_withair = None
 
     # ============================================================
     # MASKED-DATA SUMMARY
@@ -23188,501 +23959,237 @@ def run_whole(file_vacuum, file_air, constant_parameters):
     # ============================================================
     # AIR SCATTERING COEFFICIENTS
     # ============================================================
+    if full_methods:
 
-    sigma_air_permm_xp = float(
-        stats_angle["xp"]["air_1000_delta"]
-    ) / np.sqrt(1000.0)
+        sigma_air_permm_xp = float(
+            stats_angle["xp"]["air_1000_delta"]
+        ) / np.sqrt(1000.0)
 
-    sigma_air_permm_yp = float(
-        stats_angle["yp"]["air_1000_delta"]
-    ) / np.sqrt(1000.0)
+        sigma_air_permm_yp = float(
+            stats_angle["yp"]["air_1000_delta"]
+        ) / np.sqrt(1000.0)
 
-    # ============================================================
-    # AIR ANALYSIS: UNIQUE CONTINUOUS BLOCK
-    # ============================================================
+        # ============================================================
+        # AIR ANALYSIS: UNIQUE CONTINUOUS BLOCK
+        # ============================================================
 
 
-    (
-        direct_methods_comparison_withair,
-        direct_methods_comparison_withair_angle,
-        inverse_methods_comparison_withair,
-        sigma_scatter_attr_withair,
-    ) = run_analysis_with_air_unique_block(
-        stats_angle,
-        sigma_air_permm_xp,
-        sigma_air_permm_yp,
-        xbin,
-        xpbin,
-        z0,
-        sigma_0_space,
-        sigma_0_angle,
-        sigma_meas_xp_air,
-        sigma_meas_yp_air,
-        sigma_meas_x_air,
-        sigma_meas_y_air,
-        positions_scoring_mm,
-        results_masked_air,
-        ripple_filters=ripple_filters,
-        covariance0_x=covariance0_x,
-        covariance0_y=covariance0_y,
-        profile_pdf_store=spatial_profile_data_air,
-    )
-
-    # ============================================================
-    # AIR ANALYSIS: 1 mm AND 10 mm DISCRETIZATION
-    # ============================================================
-
-    (
-        direct_methods_comparison_withair_total,
-        direct_methods_comparison_withair_angle_total,
-        inverse_methods_comparison_withair_total,
-        comparison_convolution,
-    ) = run_analysis_with_air_small_components(
-        positions_scoring_mm,
-        sigma_air_permm_xp,
-        sigma_air_permm_yp,
-        stats_angle,
-        sigma_scatter_attr_withair,
-        sigma_0_space,
-        sigma_0_angle,
-        sigma_meas_xp_air,
-        sigma_meas_yp_air,
-        sigma_meas_x_air,
-        sigma_meas_y_air,
-        xbin,
-        xpbin,
-        z0,
-        direct_methods_comparison_withair,
-        direct_methods_comparison_withair_angle,
-        ripple_filters=ripple_filters,
-        covariance0_x=covariance0_x,
-        covariance0_y=covariance0_y
-    )
-
-    # ============================================================
-    # GLOBAL COMPARISON PLOT
-    # ============================================================
-
-    plot_comparisons_of_dataframes = (
-        plot_comparison_of_dataframes(
-            direct_methods_comparison,
-            inverse_methods_comparison,
-            inverse_methods_comparison_withair,
-            inverse_methods_comparison_withair_total,
+        (
             direct_methods_comparison_withair,
-            direct_methods_comparison_withair_total,
-        )
-    )
-
-    plots_final_comparison_all_methods = plot_final_comparison_all_methods(
-            direct_methods_comparison,
-            inverse_methods_comparison,
+            direct_methods_comparison_withair_angle,
             inverse_methods_comparison_withair,
-            inverse_methods_comparison_withair_total,
-            direct_methods_comparison_withair,
+            sigma_scatter_attr_withair,
+        ) = run_analysis_with_air_unique_block(
+            stats_angle,
+            sigma_air_permm_xp,
+            sigma_air_permm_yp,
+            xbin,
+            xpbin,
+            z0,
+            sigma_0_space,
+            sigma_0_angle,
+            sigma_meas_xp_air,
+            sigma_meas_yp_air,
+            sigma_meas_x_air,
+            sigma_meas_y_air,
+            positions_scoring_mm,
+            results_masked_air,
+            ripple_filters=ripple_filters,
+            covariance0_x=covariance0_x,
+            covariance0_y=covariance0_y,
+            profile_pdf_store=spatial_profile_data_air,
+        )
+
+        # ============================================================
+        # AIR ANALYSIS: 1 mm AND 10 mm DISCRETIZATION
+        # ============================================================
+
+        (
             direct_methods_comparison_withair_total,
+            direct_methods_comparison_withair_angle_total,
+            inverse_methods_comparison_withair_total,
+            comparison_convolution,
+        ) = run_analysis_with_air_small_components(
+            positions_scoring_mm,
+            sigma_air_permm_xp,
+            sigma_air_permm_yp,
+            stats_angle,
+            sigma_scatter_attr_withair,
+            sigma_0_space,
+            sigma_0_angle,
+            sigma_meas_xp_air,
+            sigma_meas_yp_air,
+            sigma_meas_x_air,
+            sigma_meas_y_air,
+            xbin,
+            xpbin,
+            z0,
+            direct_methods_comparison_withair,
+            direct_methods_comparison_withair_angle,
+            ripple_filters=ripple_filters,
+            covariance0_x=covariance0_x,
+            covariance0_y=covariance0_y
         )
 
-    # ============================================================
-    # EQUIVALENT THICKNESS: AIR
-    # ============================================================
+        # ============================================================
+        # GLOBAL COMPARISON PLOT
+        # ============================================================
 
-
-    if len(positions_scoring) < 4:
-        raise ValueError(
-            "At least four scoring surfaces are required."
+        plot_comparisons_of_dataframes = (
+            plot_comparison_of_dataframes(
+                direct_methods_comparison,
+                inverse_methods_comparison,
+                inverse_methods_comparison_withair,
+                inverse_methods_comparison_withair_total,
+                direct_methods_comparison_withair,
+                direct_methods_comparison_withair_total,
+            )
         )
 
-    mean_energy_window = mean_energy_loss_at_surface(
-        surface_data_masked_variations_vacuum,
-        positions_scoring[0],
-        column="delta_energy",
-    )
+        plots_final_comparison_all_methods = plot_final_comparison_all_methods(
+                direct_methods_comparison,
+                inverse_methods_comparison,
+                inverse_methods_comparison_withair,
+                inverse_methods_comparison_withair_total,
+                direct_methods_comparison_withair,
+                direct_methods_comparison_withair_total,
+            )
+    else:
+        # The air methods of the general analysis were computed above.
+        sigma_air_permm_xp = sigma_air_permm_yp = direct_methods_comparison_withair_total = direct_methods_comparison_withair_angle_total = inverse_methods_comparison_withair_total = comparison_convolution = plot_comparisons_of_dataframes = plots_final_comparison_all_methods = None
 
-    mean_energy_nozzle = mean_energy_loss_at_surface(
-        surface_data_masked_variations_vacuum,
-        positions_scoring[1],
-        column="delta_energy",
-    )
+    # ============================================================
+    # EQUIVALENT THICKNESS OF EVERY CONTRIBUTION
+    #
+    # Contribution k is the material between surface k-1 and surface k
+    # (contribution 1: before surface 1). It is measured in the run given
+    # by its source ("vacuum" or "air"): the variation of the angles and of
+    # the energy at surface k in that run.
+    # ============================================================
 
-    mean_energy_air_60cm = mean_energy_loss_at_surface(
-        surface_data_masked_variations_air,
-        positions_scoring[2],
-        column="delta_energy",
-    )
+    contribution_names = list(surface_setup["names"])
+    contribution_sources = list(surface_setup["sources"])
+    if surface_setup["ripple_contribution"] is not None:
+        k_ripple = surface_setup["ripple_contribution"] - 1
+        if "ripple" not in contribution_names[k_ripple].lower():
+            contribution_names[k_ripple] += " + ripple filters"
 
-    mean_energy_air_100cm = mean_energy_loss_at_surface(
-        surface_data_masked_variations_air,
-        positions_scoring[3],
-        column="delta_energy",
-    )
+    frames_full = {
+        "vacuum": surface_data_filtered_variations_vacuum,
+        "air": surface_data_filtered_variations_air,
+    }
+    frames_selected = {
+        "vacuum": surface_data_masked_variations_vacuum,
+        "air": surface_data_masked_variations_air,
+    }
+    mpv_energy = {
+        "vacuum": dataframe_std["MPV (mode energy) Vacuum"].to_numpy(dtype=float),
+        "air": dataframe_std["MPV (mode energy) Air"].to_numpy(dtype=float),
+    }
 
+    mean_energy_by_contribution = []
     print("\n========== BETHE INPUT: POPULATION CHECK ==========")
-    for component_name, full_frame, selected_frame, position in (
-        ("Vacuum window", surface_data_filtered_variations_vacuum,
-         surface_data_masked_variations_vacuum, positions_scoring[0]),
-        ("Nozzle system", surface_data_filtered_variations_vacuum,
-         surface_data_masked_variations_vacuum, positions_scoring[1]),
-        ("60 cm air", surface_data_filtered_variations_air,
-         surface_data_masked_variations_air, positions_scoring[2]),
-        ("100 cm air", surface_data_filtered_variations_air,
-         surface_data_masked_variations_air, positions_scoring[3]),
-    ):
+    for k, source in enumerate(contribution_sources):
+        position = positions_scoring[k]
+        mean_energy_by_contribution.append(
+            mean_energy_loss_at_surface(
+                frames_selected[source],
+                position,
+                column="delta_energy",
+            )
+        )
         means = []
         counts = []
-        for frame in (full_frame, selected_frame):
+        for frame in (frames_full[source], frames_selected[source]):
             positions = pd.to_numeric(frame["scoring_surface"], errors="coerce").to_numpy(float)
             values = pd.to_numeric(frame["delta_energy"], errors="coerce").to_numpy(float)
             mask = np.isclose(positions, float(position), rtol=0, atol=1e-9) & np.isfinite(values)
             counts.append(int(np.count_nonzero(mask)))
             means.append(float(np.mean(values[mask])) if counts[-1] else np.nan)
         print(
-            f"{component_name}: full-history population N={counts[0]}, "
+            f"{contribution_names[k]}: full-history population N={counts[0]}, "
             f"mean={means[0]:.8g} MeV; selected-energy population N={counts[1]}, "
             f"mean={means[1]:.8g} MeV. Bethe uses the selected mean."
         )
     print("==================================================")
 
     print("\n========== MEAN ENERGY LOSSES ==========")
-    print(
-        f"Vacuum window: {mean_energy_window:.6g} MeV"
-    )
-    print(
-        f"Nozzle / nozzle + RF: "
-        f"{mean_energy_nozzle:.6g} MeV"
-    )
-    print(
-        f"60 cm air: {mean_energy_air_60cm:.6g} MeV"
-    )
-    print(
-        f"100 cm air: {mean_energy_air_100cm:.6g} MeV"
-    )
+    for name, value in zip(contribution_names, mean_energy_by_contribution):
+        print(f"{name}: {value:.6g} MeV")
     print("========================================\n")
 
-    air_delta_xp = dataframe_std[
-        "STD(delta xp) Air"
-    ].to_numpy(dtype=float)
-
-    air_delta_yp = dataframe_std[
-        "STD(delta yp) Air"
-    ].to_numpy(dtype=float)
-
-    air_theta = dataframe_std[
-        "STD (variation theta) Air"
-    ].to_numpy(dtype=float)
-
-    MPV_energy_air = dataframe_std[
-        "MPV (mode energy) Air"
-    ].to_numpy(dtype=float)
-
-    if len(air_delta_xp) < 4:
-        raise ValueError(
-            "At least four scoring surfaces are required "
-            "to extract the 60 cm and 100 cm air contributions."
+    equivalent_rows = []
+    equivalent_thicknesses = {}
+    energy_by_contribution = []
+    for k, source in enumerate(contribution_sources):
+        angle_xp = float(contribution_stats["xp"]["contributions"][k]["angle_variation_std"])
+        angle_yp = float(contribution_stats["yp"]["contributions"][k]["angle_variation_std"])
+        angle_theta = float(contribution_stats["xp"]["contributions"][k]["theta_variation_std"])
+        energy_mpv = float(mpv_energy[source][k])
+        energy_by_contribution.append(energy_mpv)
+        (
+            mcs_xp,
+            mcs_yp,
+            mcs_theta,
+            landau_energy,
+            bethe_energy,
+        ) = calc_equivalent_x(
+            angle_xp,
+            angle_yp,
+            angle_theta,
+            pc,
+            beta,
+            z,
+            X0,
+            energy_mpv,
+            K,
+            Z_A_water,
+            rest_energy_electron,
+            I,
+            j,
+            gamma,
+            mean_delta_energy=mean_energy_by_contribution[k],
         )
-
-    delta_xp_air_100cm = float(
-        air_delta_xp[3]
-    )
-
-    delta_yp_air_100cm = float(
-        air_delta_yp[3]
-    )
-
-    delta_theta_air_100cm = float(
-        air_theta[3]
-    )
-
-    delta_energy_air_100cm = float(
-        MPV_energy_air[3]
-    )
-
-    delta_xp_air_60cm = float(
-        air_delta_xp[2]
-    )
-
-    delta_yp_air_60cm = float(
-        air_delta_yp[2]
-    )
-
-    delta_theta_air_60cm = float(
-        air_theta[2]
-    )
-
-    delta_energy_air_60cm = float(
-        MPV_energy_air[2]
-    )
-    
-    print("MCS CHECK air 100 cm")
-    print("delta_xp [mrad] =", repr(delta_xp_air_100cm))
-    print("delta_yp [mrad] =", repr(delta_yp_air_100cm))
-    print("delta_theta [mrad] =", repr(delta_theta_air_100cm))
-    print("pc [MeV] =", repr(pc))
-    print("beta =", repr(beta))
-    print("charge Z =", repr(z))
-    print("radiation length X0 =", repr(X0))
-    (
-        equivalent_x_MCS_air_100cm_xp,
-        equivalent_x_MCS_air_100cm_yp,
-        equivalent_x_MCS_air_100cm_theta,
-        x_equivalent_landau_air_100cm,
-        x_equivalent_bethe_air_100cm
-    ) = calc_equivalent_x(
-        delta_xp_air_100cm,
-        delta_yp_air_100cm,
-        delta_theta_air_100cm,
-        pc,
-        beta,
-        z,
-        X0,
-        delta_energy_air_100cm,
-        K,
-        Z_A_water,
-        rest_energy_electron,
-        I,
-        j,
-        gamma,
-        mean_delta_energy=mean_energy_air_100cm
-    )
-
-    (
-        equivalent_x_MCS_air_60cm_xp,
-        equivalent_x_MCS_air_60cm_yp,
-        equivalent_x_MCS_air_60cm_theta,
-        x_equivalent_landau_air_60cm,
-        x_equivalent_bethe_air_60cm
-    ) = calc_equivalent_x(
-        delta_xp_air_60cm,
-        delta_yp_air_60cm,
-        delta_theta_air_60cm,
-        pc,
-        beta,
-        z,
-        X0,
-        delta_energy_air_60cm,
-        K,
-        Z_A_water,
-        rest_energy_electron,
-        I,
-        j,
-        gamma,
-        mean_delta_energy=mean_energy_air_60cm
-    )
-
-    # ============================================================
-    # EQUIVALENT THICKNESS: VACUUM WINDOW AND NOZZLE
-    # ============================================================
-
-    MPV_energy_vacuum = dataframe_std[
-        "MPV (mode energy) Vacuum"
-    ].to_numpy(dtype=float)
-
-    delta_xp_vacuum = dataframe_std[
-        "STD(delta xp) Vacuum"
-    ].to_numpy(dtype=float)
-
-    delta_yp_vacuum = dataframe_std[
-        "STD(delta yp) Vacuum"
-    ].to_numpy(dtype=float)
-
-    delta_theta_vacuum = dataframe_std[
-        "STD (variation theta) Vacuum"
-    ].to_numpy(dtype=float)
-
-    delta_energy_window = float(
-        MPV_energy_vacuum[0]
-    )
-
-    window_angle_std_xp = float(
-        delta_xp_vacuum[0]
-    )
-
-    window_angle_std_yp = float(
-        delta_yp_vacuum[0]
-    )
-
-    window_angle_std_theta = float(
-        delta_theta_vacuum[0]
-    )
-
-    if ripple_filters:
-
-        scatterer_nozzle_name = (
-            "Nozzle + ripple filters"
-        )
-
-        delta_energy_nozzle = float(
-            MPV_energy_vacuum[1]
-        )
-
-        nozzle_angle_std_xp = float(
-            delta_xp_vacuum[1]
-        )
-
-        nozzle_angle_std_yp = float(
-            delta_yp_vacuum[1]
-        )
-
-        nozzle_angle_std_theta = float(
-            delta_theta_vacuum[1]
-        )
-
-    else:
-
-        scatterer_nozzle_name = "Nozzle"
-
-        delta_energy_nozzle = float(
-            MPV_energy_vacuum[1]
-        )
-
-        nozzle_angle_std_xp = float(
-            delta_xp_vacuum[1]
-        )
-
-        nozzle_angle_std_yp = float(
-            delta_yp_vacuum[1]
-        )
-
-        # Preserve the previous run_wholei convention:
-        # Without ripple filters, use the nozzle theta variation
-        # selected by the existing surface index below.
-        nozzle_angle_std_theta = float(
-            delta_theta_vacuum[1]
-        )
-
-    (
-        equivalent_x_MCS_window_xp,
-        equivalent_x_MCS_window_yp,
-        equivalent_x_MCS_window_theta,
-        x_equivalent_landau_window,
-        x_equivalent_bethe_window
-    ) = calc_equivalent_x(
-        window_angle_std_xp,
-        window_angle_std_yp,
-        window_angle_std_theta,
-        pc,
-        beta,
-        z,
-        X0,
-        delta_energy_window,
-        K,
-        Z_A_water,
-        rest_energy_electron,
-        I,
-        j,
-        gamma,
-        mean_delta_energy=mean_energy_window
-    )
-
-    (
-        equivalent_x_MCS_nozzle_xp,
-        equivalent_x_MCS_nozzle_yp,
-        equivalent_x_MCS_nozzle_theta,
-        x_equivalent_landau_nozzle,
-        x_equivalent_bethe_nozzle
-    ) = calc_equivalent_x(
-        nozzle_angle_std_xp,
-        nozzle_angle_std_yp,
-        nozzle_angle_std_theta,
-        pc,
-        beta,
-        z,
-        X0,
-        delta_energy_nozzle,
-        K,
-        Z_A_water,
-        rest_energy_electron,
-        I,
-        j,
-        gamma,
-        mean_delta_energy=mean_energy_nozzle
-    )
-
-    # ============================================================
-    # FINAL SCATTERER TABLE
-    # ============================================================
-
-    export_table_scatterers = pd.DataFrame(
-        {
-            "Scatterers": [
-                "VacWin",
-                scatterer_nozzle_name,
-                "100cmAir",
-                "60cmAir",
-            ],
-
-            "Contribution in x' [mrad]": [
-                window_angle_std_xp,
-                nozzle_angle_std_xp,
-                delta_xp_air_100cm,
-                delta_xp_air_60cm,
-            ],
-
-            "Contribution in y' [mrad]": [
-                window_angle_std_yp,
-                nozzle_angle_std_yp,
-                delta_yp_air_100cm,
-                delta_yp_air_60cm,
-            ],
-
-            "Contribution in theta [mrad]": [
-                window_angle_std_theta,
-                nozzle_angle_std_theta,
-                delta_theta_air_100cm,
-                delta_theta_air_60cm,
-            ],
-
-            "Contribution in energy (Landau - MPV) [MeV]": [
-                delta_energy_window,
-                delta_energy_nozzle,
-                delta_energy_air_100cm,
-                delta_energy_air_60cm,
-            ],
-
-            "Contribution in energy (Bethe--Bloch - mean value) [MeV]": [
-                mean_energy_window,
-                mean_energy_nozzle,
-                mean_energy_air_100cm,
-                mean_energy_air_60cm,
-            ],
-
-
-            "Equivalent x (MCS) in x' [mm]": [
-                equivalent_x_MCS_window_xp,
-                equivalent_x_MCS_nozzle_xp,
-                equivalent_x_MCS_air_100cm_xp,
-                equivalent_x_MCS_air_60cm_xp,
-            ],
-
-            "Equivalent x (MCS) in y' [mm]": [
-                equivalent_x_MCS_window_yp,
-                equivalent_x_MCS_nozzle_yp,
-                equivalent_x_MCS_air_100cm_yp,
-                equivalent_x_MCS_air_60cm_yp,
-            ],
-
-            "Equivalent x (MCS) in theta [mm]": [
-                equivalent_x_MCS_window_theta,
-                equivalent_x_MCS_nozzle_theta,
-                equivalent_x_MCS_air_100cm_theta,
-                equivalent_x_MCS_air_60cm_theta,
-            ],
-
-            "Equivalent x (Landau) in energy [mm]": [
-                x_equivalent_landau_window,
-                x_equivalent_landau_nozzle,
-                x_equivalent_landau_air_100cm,
-                x_equivalent_landau_air_60cm,
-            ],
-
-            "Equivalent x (Bethe) in energy [mm]": [
-                x_equivalent_bethe_window,
-                x_equivalent_bethe_nozzle,
-                x_equivalent_bethe_air_100cm,
-                x_equivalent_bethe_air_60cm,
-            ],
+        equivalent_rows.append({
+            "Scatterers": contribution_names[k],
+            "Contribution in x' [mrad]": angle_xp,
+            "Contribution in y' [mrad]": angle_yp,
+            "Contribution in theta [mrad]": angle_theta,
+            "Contribution in energy (Landau - MPV) [MeV]": energy_mpv,
+            "Contribution in energy (Bethe--Bloch - mean value) [MeV]": mean_energy_by_contribution[k],
+            "Equivalent x (MCS) in x' [mm]": mcs_xp,
+            "Equivalent x (MCS) in y' [mm]": mcs_yp,
+            "Equivalent x (MCS) in theta [mm]": mcs_theta,
+            "Equivalent x (Landau) in energy [mm]": landau_energy,
+            "Equivalent x (Bethe) in energy [mm]": bethe_energy,
+        })
+        equivalent_thicknesses[contribution_names[k]] = {
+            "source": source,
+            "mcs_xp_mm": mcs_xp,
+            "mcs_yp_mm": mcs_yp,
+            "mcs_theta_mm": mcs_theta,
+            "landau_energy_mm": landau_energy,
+            "bethe_energy_mm": bethe_energy,
         }
+
+    export_table_scatterers = pd.DataFrame(equivalent_rows)
+    delta_energy_nozzle = (
+        energy_by_contribution[1] if len(energy_by_contribution) > 1 else None
     )
+
+    air_check_rows = []
+    for attr in ("xp", "yp"):
+        for item in contribution_stats[attr]["air_ranges"]:
+            air_check_rows.append({
+                "Plane": attr,
+                "Contributions": item["label"],
+                "Air length [mm]": item["length_mm"],
+                "Air-only scattering [mrad] (fit)": item["value"],
+                "Air-only scattering [mrad] (variations)": item["value_delta"],
+                "Check [mrad/sqrt(mm)] (fit)": item["check"],
+                "Check [mrad/sqrt(mm)] (variations)": item["check_delta"],
+            })
+    contribution_air_checks = pd.DataFrame(air_check_rows)
 
     # ============================================================
     # CONSOLE SUMMARY
@@ -23708,7 +24215,7 @@ def run_whole(file_vacuum, file_air, constant_parameters):
         )
     )
 
-    if validation_enabled:
+    if validation_enabled and methods_available:
         validation_z_mm = np.concatenate(
             (
                 np.array(
@@ -23768,7 +24275,7 @@ def run_whole(file_vacuum, file_air, constant_parameters):
 
     spatial_validation_profiles_vacuum = []
     spatial_validation_profiles_air = []
-    if validation_enabled:
+    if validation_enabled and methods_available:
         spatial_validation_profiles_vacuum = svp_build_profile_figures(
             surface_data_masked_vacuum, validation_z_cm, direct_methods_comparison,
             inverse_table=inverse_methods_comparison, label="Vacuum",
@@ -24004,80 +24511,13 @@ def run_whole(file_vacuum, file_air, constant_parameters):
         "delta_energy_nozzle_with_or_without_ripple": (
             delta_energy_nozzle
         ),
-
-        "equivalent_thicknesses": {
-            "vacuum_window": {
-                "mcs_xp_mm": (
-                    equivalent_x_MCS_window_xp
-                ),
-
-                "mcs_yp_mm": (
-                    equivalent_x_MCS_window_yp
-                ),
-
-                "mcs_theta_mm": (
-                    equivalent_x_MCS_window_theta
-                ),
-
-                "landau_energy_mm": (
-                    x_equivalent_landau_window
-                ),
-            },
-
-            "nozzle": {
-                "mcs_xp_mm": (
-                    equivalent_x_MCS_nozzle_xp
-                ),
-
-                "mcs_yp_mm": (
-                    equivalent_x_MCS_nozzle_yp
-                ),
-
-                "mcs_theta_mm": (
-                    equivalent_x_MCS_nozzle_theta
-                ),
-
-                "landau_energy_mm": (
-                    x_equivalent_landau_nozzle
-                ),
-            },
-
-            "air_100cm": {
-                "mcs_xp_mm": (
-                    equivalent_x_MCS_air_100cm_xp
-                ),
-
-                "mcs_yp_mm": (
-                    equivalent_x_MCS_air_100cm_yp
-                ),
-
-                "mcs_theta_mm": (
-                    equivalent_x_MCS_air_100cm_theta
-                ),
-
-                "landau_energy_mm": (
-                    x_equivalent_landau_air_100cm
-                ),
-            },
-
-            "air_60cm": {
-                "mcs_xp_mm": (
-                    equivalent_x_MCS_air_60cm_xp
-                ),
-
-                "mcs_yp_mm": (
-                    equivalent_x_MCS_air_60cm_yp
-                ),
-
-                "mcs_theta_mm": (
-                    equivalent_x_MCS_air_60cm_theta
-                ),
-
-                "landau_energy_mm": (
-                    x_equivalent_landau_air_60cm
-                ),
-            },
-        },
+        "surface_setup": surface_setup,
+        "contribution_stats": contribution_stats,
+        "contribution_air_checks": contribution_air_checks,
+        "full_reconstruction_methods": full_methods,
+        "reconstruction_methods_available": methods_available,
+        "reconstruction_methods_note": methods_note,
+        "equivalent_thicknesses": equivalent_thicknesses,
     }
 
 def run_whole_simulations(file, constant_parameters):
@@ -27114,25 +27554,24 @@ def triangular_symmetric_curve_light(
 
 def energy_fit_function_for_surface_diff_light(z_position, positions_scoring, ripple_filters):
     """
-    Same choice as `energy_fit_function_for_surface`, used for the energy-loss variation between surfaces.
+    Same choice as `energy_fit_function_for_surface_diff`, used for the energy-loss variation between surfaces.
 
     Light-analysis copy of `energy_fit_function_for_surface_diff` (same code as the complete version). It is renamed because it depends on functions whose light versions differ from the complete ones.
 
     Args:
-        z_position: Scoring-surface position (same units as `scoring_surface`).
+        z_position: Scoring-surface position (same units as `positions_scoring`).
         positions_scoring: Scoring-surface positions [cm], in beam order.
-        ripple_filters: True if the ripple filters are in the beam line.
+        ripple_filters: False/None for no ripple filters; True for ripple filters in the second contribution; an integer k >= 1 for ripple filters in contribution k.
 
     Returns:
         Fit function (callable).
     """
-    if not ripple_filters:
+    contribution = ripple_contribution_from_flag(ripple_filters)
+    if contribution is None:
         return langau_curve_light
-
-    second_surface = positions_scoring[1]
-    if not np.isclose(z_position, second_surface, rtol=0, atol=1e-9):
-        return langau_curve_light
-    return triangular_symmetric_curve_light
+    if _surface_index(z_position, positions_scoring) == contribution - 1:
+        return triangular_symmetric_curve_light
+    return langau_curve_light
 
 
 def apply_dataset_cleaning_cut_light(
@@ -27837,18 +28276,18 @@ def _get_library(library_module=None):
 
 def _sequential_particles_fast(frame, positions):
     """
-    Keep only the particles that cross all four scoring surfaces in order: a particle is a run of four consecutive rows with the four surfaces in the order of `positions`. Adds a `particle_id` column.
+    Keep only the particles that cross all the scoring surfaces in order: a particle is a run of N consecutive rows with the N surfaces in the order of `positions`. Adds a `particle_id` column.
 
     Args:
         frame: DataFrame with a `scoring_surface` column, in file order.
-        positions: The four distinct surface positions, in crossing order.
+        positions: The N >= 1 distinct surface positions, in crossing order.
 
     Returns:
-        Copy of the selected rows with `particle_id` (1, 2, ...). Raises ValueError if the surfaces are not four distinct values or no complete sequence is found.
+        Copy of the selected rows with `particle_id` (1, 2, ...). Raises ValueError if there is no surface, if the surfaces are not distinct or if no complete sequence is found.
     """
     pattern = np.asarray(positions, dtype=float)
-    if len(pattern) != 4 or len(np.unique(pattern)) != 4:
-        raise ValueError("Exactly four distinct scoring surfaces are required.")
+    if len(pattern) < 1 or len(np.unique(pattern)) != len(pattern):
+        raise ValueError("At least one scoring surface is required and the surfaces must be distinct.")
     values = frame["scoring_surface"].to_numpy(dtype=float)
     starts = np.flatnonzero(values == pattern[0])
     starts = starts[starts+len(pattern) <= len(values)]
@@ -27857,7 +28296,7 @@ def _sequential_particles_fast(frame, positions):
         valid &= values[starts+offset] == surface
     starts = starts[valid]
     if not len(starts):
-        raise ValueError("No complete four-surface particle sequences survived.")
+        raise ValueError(f"No complete sequence of the {len(pattern)} scoring surfaces survived.")
     indices = (starts[:, None]+np.arange(len(pattern))).ravel()
     selected = frame.iloc[indices].copy()
     selected["particle_id"] = np.repeat(np.arange(1, len(starts)+1), len(pattern))
@@ -27866,13 +28305,13 @@ def _sequential_particles_fast(frame, positions):
 
 def _validate_parameters(p):
     """
-    Check that the parameters of the table-only analysis are complete and valid: required keys present, four finite increasing scoring surfaces, positive finite tolerance, `nRows` None or a positive integer.
+    Check that the parameters of the table-only analysis are complete and valid: required keys present, at least one finite increasing scoring surface (names, sources and ripple-filter contribution are checked by `normalize_surface_setup`), positive finite tolerance, `nRows` None or a positive integer.
 
     Args:
         p: Parameter dict.
 
     Returns:
-        List with the four scoring-surface positions. Raises KeyError or ValueError.
+        List with the scoring-surface positions. Raises KeyError or ValueError.
     """
     required = ["column_names", "positions_scoring", "tolerance", "rest_energy",
                 "kinetic_energy", "z", "X0", "K", "Z_A_water",
@@ -27880,15 +28319,13 @@ def _validate_parameters(p):
     missing = [key for key in required if key not in p]
     if missing:
         raise KeyError(f"Missing table-only parameters: {missing}")
-    positions = np.asarray(p["positions_scoring"], dtype=float)
-    if positions.shape != (4,) or not np.isfinite(positions).all() or not (np.diff(positions) > 0).all():
-        raise ValueError("positions_scoring must contain the same four strictly increasing surfaces as run_whole: window, nozzle, 60 cm air, 100 cm air.")
+    setup = normalize_surface_setup(p)
     if not np.isfinite(float(p["tolerance"])) or float(p["tolerance"]) <= 0:
         raise ValueError("tolerance must be positive and finite.")
     nrows = p.get("nRows")
     if nrows is not None and (isinstance(nrows, bool) or not isinstance(nrows, (int, np.integer)) or nrows <= 0):
         raise ValueError("nRows must be a positive integer or None.")
-    return list(positions)
+    return list(setup["positions_cm"])
 
 
 def _read_and_fit(file, label, p, indices, lib):
@@ -27942,7 +28379,9 @@ def _read_and_fit(file, label, p, indices, lib):
             raise ValueError(f"{label}: no paired cleaned variations at {position} cm")
         sigma_xp = float(lib.gaussian_curve_light(variation_surface, "delta_xp")[4])
         sigma_yp = float(lib.gaussian_curve_light(variation_surface, "delta_yp")[4])
-        fit = lib.energy_fit_function_for_surface_diff_light(position, positions, bool(p["ripple_filters"]))
+        setup = normalize_surface_setup(p)
+        fit = lib.energy_fit_function_for_surface_diff_light(
+            position, positions, setup["ripple_contribution"] if setup["ripple_filters"] else False)
         binning = lib.make_auto_binning_from_dataframe_light(df=variations, column="delta_energy")
         kwargs = {"binning": binning}
         if fit is lib.langau_curve_light:
@@ -27968,20 +28407,23 @@ def _read_and_fit(file, label, p, indices, lib):
 
 def run_whole_scatterers_only(file_vacuum, file_air, constant_parameters, *, library_module=None):
     """
-    Table-only analysis of one case: from the vacuum and air files it returns only the scatterers table (angular contributions, energy contributions and equivalent thicknesses of window, nozzle and the two air layers), without plots or the full run_whole pipeline.
+    Table-only analysis of one case: from the vacuum and air files it returns only the scatterers table (angular contributions, energy contributions and equivalent thicknesses of every material between the scoring surfaces), without plots or the full run_whole pipeline.
+
+    The number of scoring surfaces N (at least 1) is the length of `positions_scoring`; there are N contributions: the material before surface 1 and the material between consecutive surfaces. Each contribution is measured in the run given by `contribution_sources` ('vacuum' by default, or 'air') and is named by `contribution_names` (default 'Material before surface 1', 'Material between surface 1 and 2', ...).
 
     Args:
-        file_vacuum: Path of the vacuum-run dataset.
-        file_air: Path of the air-run dataset.
+        file_vacuum: Path of the vacuum-run dataset (may be None if no contribution has source 'vacuum').
+        file_air: Path of the air-run dataset (may be None if no contribution has source 'air').
         constant_parameters: Parameter dict (see `_validate_parameters`); it is copied, not modified.
         library_module: Module providing the analysis functions; None means this module. Default: None.
 
     Returns:
-        Dict {`export_table_scatterers`: DataFrame with the 11 columns of `TABLE_COLUMNS` and 4 rows (VacWin, Nozzle [+ ripple filters], 100cmAir, 60cmAir)}.
+        Dict {`export_table_scatterers`: DataFrame with the 11 columns of `TABLE_COLUMNS` and N rows, in beam order}.
     """
     lib = _get_library(library_module)
     p = copy.deepcopy(constant_parameters)
     _validate_parameters(p)
+    setup = normalize_surface_setup(p)
     lib.configure_histogram_binning(p)
     particle = str(p["particle_type"]).strip().lower()
     if particle in ("proton", "protons"):
@@ -27990,18 +28432,25 @@ def run_whole_scatterers_only(file_vacuum, file_air, constant_parameters, *, lib
         p["particle_type"] = "carbon"
     else:
         raise ValueError(f"Unsupported particle_type: {particle!r}")
-    vacuum = _read_and_fit(file_vacuum, "Vacuum", p, (0, 1), lib)
-    air = _read_and_fit(file_air, "Air", p, (2, 3), lib)
+    fits = {}
+    for source, path, label in (("vacuum", file_vacuum, "Vacuum"), ("air", file_air, "Air")):
+        indices = indices_by_source(setup, source)
+        if not indices:
+            continue
+        if path is None or str(path) == "":
+            names = [setup["names"][k] for k in indices]
+            raise ValueError(f"The file of the {source} run is required: {names} are measured in the {source} run.")
+        fits.update(_read_and_fit(path, label, p, tuple(indices), lib))
     kinetic, rest = float(p["kinetic_energy"]), float(p["rest_energy"])
     if not np.isfinite([kinetic, rest]).all() or kinetic <= 0 or rest <= 0:
         raise ValueError("Positive finite kinetic and rest energies required.")
     pc = np.sqrt(kinetic**2+2*kinetic*rest)
     beta = pc/(rest+kinetic)
     gamma = 1/np.sqrt(1-beta**2)
-    profiles = [vacuum[0], vacuum[1], air[3], air[2]]
-    names = ["VacWin", "Nozzle + ripple filters" if p["ripple_filters"] else "Nozzle", "100cmAir", "60cmAir"]
     rows = []
-    for name, (xp, yp, theta, mpv, mean) in zip(names, profiles):
+    for k in range(setup["n_surfaces"]):
+        name = setup["names"][k]
+        xp, yp, theta, mpv, mean = fits[k]
         wet = lib.calc_equivalent_x(
             xp, yp, theta, pc, beta, float(p["z"]), float(p["X0"]), mpv,
             float(p["K"]), float(p["Z_A_water"]), float(p["rest_energy_electron"]),
@@ -28049,6 +28498,7 @@ def run_whole_all_energies(
     if not root.is_dir():
         raise NotADirectoryError(root)
     pbase = copy.deepcopy(base_parameters)
+    n_expected_rows = normalize_surface_setup(pbase)["n_surfaces"]
     only = pbase.get("only")
     if only is not None and (not isinstance(only, str) or not only.strip() or any(c in only for c in ("/", "\\")) or only.strip() in (".", "..")):
         raise ValueError("only must be one case folder name, or None.")
@@ -28113,8 +28563,8 @@ def run_whole_all_energies(
                 else:
                     result = run_single_case(outputs[vacuum_key], outputs[air_key], p)
                 table = result["export_table_scatterers"].copy()
-                if list(table.columns) != TABLE_COLUMNS or len(table) != 4:
-                    raise ValueError("Single-case output must have the specified four rows and eleven columns.")
+                if list(table.columns) != TABLE_COLUMNS or len(table) != n_expected_rows:
+                    raise ValueError(f"Single-case output must have {n_expected_rows} rows (one per scoring surface) and eleven columns.")
                 if not np.isfinite(table.iloc[:, 1:].to_numpy(dtype=float)).all():
                     raise ValueError("Non-finite single-case results")
                 table["Particle"] = "Protons" if particle == "proton" else "Carbon ions"

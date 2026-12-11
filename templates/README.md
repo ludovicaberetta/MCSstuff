@@ -19,8 +19,8 @@ templates/
 ```
 
 The libraries used by all of them are in `../lib/` (`MyLib.py`, `StreamlitLib.py`, `JobLib.py`). The scripts to run the
-simulations on the cluster are in `../tools/` (`condor.sub`; a `RunMe.sh` that runs the same bar-of-charge simulation
-changing the phases will be added there).
+simulations on the cluster are in `../tools/` (`condor.sub` for the HTCondor cluster and `RunMe.sh`, which
+runs the same bar-of-charge simulation changing the initial phase; both are described in section 5 of the main README).
 
 ---
 
@@ -57,9 +57,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 | Page | Inputs | Tabs |
 |---|---|---|
-| `main.py` | particle, vacuum file, air file, ripple filters, cleaning cut, tolerance, energies, initial beam size and angles, `z0`, charge, scoring surfaces | Main, Run, Results (histograms, distributions, 3D phase space, evolution, Twiss, ellipses, comparisons, tables, spatial validation), Export (scatterers table .csv) |
+| `main.py` | particle, vacuum file, air file, ripple filters, cleaning cut, tolerance, energies, initial beam size and angles, `z0`, charge, scoring surfaces (any number, at least one) and, for each contribution between them, name, run in which it is measured, kind and centroid (section 3.5) | Main, Run, Results (histograms, distributions, 3D phase space, evolution, Twiss, ellipses, comparisons, tables, spatial validation), Export (scatterers table .csv) |
 | `main_simulations.py` | beam preset (particle and energy level), file, cleaning cut, energies, beam size, source Twiss parameters, `z0`, charge, scoring surfaces, scatterer table | Scatterers, Run, Results, Export (any returned table as .csv) |
-| `main_CT.py` | simulation folder, scoring surfaces, source model per plane, joint cut, bar-fit options, file format, Twiss parameters, advanced JSON, Radon filter, list of runs and phases, scatterer table | Files, Scatterers, Run, Results (nine static figures, interactive 3D CT, diagnostics, logs), Export (ZIP and parameters) |
+| `main_CT.py` | simulation folder, scoring surfaces, source model per plane, joint cut, bar-fit options, file format, Twiss parameters, advanced JSON, Radon filter, list of runs and phases, scatterer table. The scoring surfaces are a JSON list in mm: any number, at least one | Files, Scatterers, Run, Results (nine static figures, interactive 3D CT, diagnostics, logs), Export (ZIP and parameters) |
 
 ---
 
@@ -102,7 +102,7 @@ written to the output folder.
 
 | Job folder | Keys of `config.json` (`parameters` = only what differs from the defaults) |
 |---|---|
-| `ScatterersCharacterization` | `file_vacuum`, `file_air`, `output_dir`, `particle_type` (`"carbon ion"` / `"proton"`), `parameters` |
+| `ScatterersCharacterization` | `file_vacuum`, `file_air`, `output_dir`, `particle_type` (`"carbon ion"` / `"proton"`), `parameters` (also `positions_scoring` and the contribution keys of section 3.5) |
 | `ValidationMatchedBeam` | `file`, `output_dir`, `particle_type`, `energy_level` (`"minimum"` / `"maximum"`), `scatterer_table` (`"default"`, a .csv path or a list of rows), `parameters` |
 | `BarOfCharge` | `folder`, `output_dir`, `particle_type`, `energy_level` (optional), `runs` (folder scan with a file pattern and a phase regex, or a CSV manifest), `scoring_surfaces_mm`, `scatterer_table`, `parameters` |
 | `IntermediateEnergies` | `root_dir` (with `PROTON/` and `CARBON/`), `output_dir`, `only` (one case, e.g. `"p030mm"`), `nRows` (quick tests), `stop_on_error`, `expected_configurations`, `allow_partial`, `parameters` (full set: columns, scoring surfaces, tolerance, `histogram_n_bins`, cut, physical constants) |
@@ -115,7 +115,11 @@ Details of the keys that are not self-explanatory:
   columns `file`, `phase_x_deg`, `phase_y_deg`. The runs with different phases are the ones produced by the
   simulation script in `tools/`.
 - **`scoring_surfaces_mm`** (BarOfCharge): z of the surfaces where the CT is reconstructed, in mm (one CT per surface),
-  only positions present in the files.
+  only positions present in the files. Any number of surfaces, at least one; the positions must be finite and all
+  different, otherwise the job stops with exit code `2` before writing anything.
+- **`scatterer_table`** (BarOfCharge): `[]` (no configured scattering), `"default"` (table of `particle_type` and
+  `energy_level`, maximum if `energy_level` is `null`), the path of a `.csv` file, or a list of rows with the columns of
+  section 3.2. All the rows are used, whatever their `component` and `name`: both are free text.
 - **`only`** (IntermediateEnergies): one case folder, `"p030mm"` or `"p030"`; `null` = all cases.
 - **`expected_configurations`** (IntermediateEnergies): number of configurations you expect (protons: 1 per energy,
   carbon: 2 per energy); if planned or successful differs the job reports failure.
@@ -180,7 +184,7 @@ two layers of air (from the window to the nozzle and from the nozzle to z = 1000
 
 | Column | Meaning |
 |---|---|
-| `component` | `vacuum_window`, `nozzle`, `air` or `ripple_filters`. It must be listed in `selected_scatterers` to be used |
+| `component` | ValidationMatchedBeam: `vacuum_window`, `nozzle`, `air` or `ripple_filters`, and it must be listed in `selected_scatterers` to be used. BarOfCharge: free text, every row is used |
 | `name` | Free label of the row (for `air` it distinguishes the two layers) |
 | `kind` | `point`: a single kick at `z_mm`; `distributed_total`: total angular sigma spread over `z_start_mm`..`z_end_mm`; `distributed_rate`: sigma per unit length (mrad/sqrt(mm)) over `z_start_mm`..`z_end_mm` |
 | `z_mm` | Position of a `point` scatterer [mm] (empty for distributed ones) |
@@ -270,15 +274,60 @@ How the mode is chosen and its starting values in each job:
 
 | Key | Meaning | Default |
 |---|---|---|
-| `positions_scoring` | z of the scoring surfaces [cm] (ScatterersCharacterization, ValidationMatchedBeam, IntermediateEnergies); IntermediateEnergies needs exactly four, increasing | `[-96.0, -60.0, 0.0, 100.0]` |
+| `positions_scoring` | z of the scoring surfaces [cm], in beam order and strictly increasing: any number, at least one (ScatterersCharacterization, ValidationMatchedBeam); IntermediateEnergies needs exactly four | `[-96.0, -60.0, 0.0, 100.0]` |
 | `tolerance` | Maximum distance [cm] between a particle row and the nominal surface | 0.5 (BarOfCharge uses `ct_tolerance_mm`, 0.01 mm) |
-| `scoring_surfaces_mm` | z of the CT surfaces [mm] (BarOfCharge) | no default (e.g. `[-960, -600, 0, 1000]`) |
+| `scoring_surfaces_mm` | z of the CT surfaces [mm] (BarOfCharge): at least one, all different, any number | no default (e.g. `[-960, -600, 0, 1000]`) |
 | `ripple_filters` | `true` if the ripple filters are in the beam line | `false` |
-| `FWHM_0` (ScatterersCharacterization) / `FWHM_0_x`, `FWHM_0_y` (ValidationMatchedBeam) | Initial beam FWHM at `z0` [mm] | 15.0 / 9.725 |
+| `FWHM_0` (ScatterersCharacterization) / `FWHM_0_x`, `FWHM_0_y` (ValidationMatchedBeam) | Initial beam FWHM at `z0` [mm]; the analysis uses sigma = FWHM / 2.355, so it must be larger than zero and than a few steps of the spatial grid (see section 3.5) | 15.0 / 9.725 |
 | `sigma_0_angle`, `sigma_0_theta` | Initial angular spreads [mrad] | 0.0 |
 | `z0` | Position of the source plane [mm] | -1200 |
 | `twiss_alpha_x/y`, `twiss_beta_x/y`, `twiss_emittance_x/y`, `twiss_reference_z_mm` | Source Twiss parameters (ValidationMatchedBeam and BarOfCharge); beta in m, emittance in mm mrad | 1.2, 12.2, 1.4 at -6000 mm |
+| `column_names` | Names of the columns of the simulation files, one per column and in the order of the file (whitespace-separated). A column more or less shifts all the others | `particle`, `x - coordinate`, `y - coordinate`, `scoring position`, `cx`, `cy`, `cz`, `total energy`, `momentum` (9 columns) |
 | `histogram_n_bins` | Common number of histogram bins (IntermediateEnergies); integer >= 2 | 200 in the example input |
+
+### 3.5 Scoring surfaces and contributions (ScatterersCharacterization)
+
+The vacuum/air analysis works with **N scoring surfaces (N >= 1)** and **N contributions**. Contribution k is the material the beam crosses between surface k-1 and surface k (contribution 1: between the start of the beam and surface 1). The Streamlit page asks for all these values in the sidebar (*Scoring surfaces and contributions*); in the job they are written in `parameters`. Every list has one entry per contribution; a missing or empty entry takes the default.
+
+| Key | Meaning | Default |
+|---|---|---|
+| `positions_scoring` | z of the N surfaces [cm], increasing | `[-96.0, -60.0, 0.0, 100.0]` |
+| `contribution_names` | Name of every contribution (all different); it appears in the tables | `Material before surface 1`, `Material between surface 1 and 2`, ... |
+| `contribution_sources` | Run in which the contribution is measured: `"vacuum"` (solid components) or `"air"` (air layers) | `"vacuum"` |
+| `contribution_kinds` | `"point"`: thin scatterer, one angular kick at the centroid; `"distributed"`: extended scatterer, the scattering is spread uniformly around the centroid | none (required by the reconstruction methods) |
+| `contribution_centers_cm` | z of the **centroid** of the contribution [cm] | none (required by the reconstruction methods) |
+| `contribution_lengths_mm` | Length [mm] of a distributed contribution, centred on its centroid; `null` for a point | none |
+| `air_lengths_mm` | Optional air length [mm] of the contribution, used only for the air checks in mrad/sqrt(mm) | `null` |
+| `ripple_filters`, `ripple_filter_contribution` | `true` if the ripple filters are in the beam line, and the number of the contribution that contains them (default 2) | `false` |
+
+Rules checked before the analysis starts: the surfaces are distinct and increasing; the names are all different; every contribution must lie between the previous surface and its own (for example, with surfaces at -109, 4 and 135 cm, contribution 2 must be between -109 and 4 cm); a distributed contribution needs its length. An error message says which contribution is wrong.
+
+**What is computed.** The angular scattering of each contribution is always measured from the data: the statistics of every surface, the contributions and the equivalent thicknesses (`export_table_scatterers`, one row per contribution). The **prediction and reconstruction methods** (sum of squares, convolution, state space, difference of squares, deconvolution, inverse state space, and the spatial validation that uses them) also need the geometry:
+
+- With the original configuration (four surfaces, sources `vacuum, vacuum, air, air`) the original model of the CNAO line is used, and the comparison plots of all the methods are produced.
+- With any other configuration the **general model** is built from the contributions: a `point` contribution is a thin scatterer at its centroid, a `distributed` one is a segment centred on its centroid, with the angular sigma measured in the data. The vacuum run is modelled with the contributions measured in the vacuum run, the air run with all of them. The comparison plots of all the methods are not produced.
+- If the kind and the centroid of some contribution are missing, the methods are skipped and the spatial-validation section of the Results tab says why.
+
+**Initial beam.** `FWHM_0` is the FWHM of a Gaussian with the same sigma as the source. For a FLUKA `BEAM` card with `WHAT(6) < 0`, `WHAT(4)` and `WHAT(5)` are the maximum and minimum radius of an annular spot: a full disc of radius R (`WHAT(5) = 0`), uniformly filled, has sigma = R/2 in each plane, so `FWHM_0 = 2.355 * R / 2` (R = 0.5 mm gives 0.59 mm). With `FWHM_0 = 0` the deconvolution stops with the error *Il fit gaussiano della PDF non ha restituito una sigma valida* (the Gaussian fit of the source PDF gives no valid sigma). `z0` is the z of the start of the beam in mm (`BEAMPOS` -111 cm gives -1110).
+
+Example (protons of 62.73 MeV, three surfaces, one thin scatterer before surface 1, thin layers between surfaces 1 and 2, window and air between surfaces 2 and 3):
+
+```json
+"parameters": {
+  "positions_scoring": [-109.0, 4.0, 135.0],
+  "tolerance": 0.5,
+  "kinetic_energy": 62.73, "rest_energy": 938.272, "z": 1,
+  "z0": -1110.0, "FWHM_0": 0.59,
+  "contribution_names": ["Scatterer", "PEPITES", "Window and air"],
+  "contribution_sources": ["vacuum", "vacuum", "air"],
+  "contribution_kinds": ["point", "point", "distributed"],
+  "contribution_centers_cm": [-110.0, 1.2, 132.5367],
+  "contribution_lengths_mm": [null, null, 49.266],
+  "air_lengths_mm": [null, null, 49.3]
+}
+```
+
+The surfaces of the simulation files are slabs: the `scoring position` written in the file can differ from the nominal value (for example -109.01 for a slab centred at -109.0). The rows are assigned to the nearest surface within `tolerance`, and the analysis stops with a message if a surface has no row in the file.
 
 ---
 
@@ -291,6 +340,12 @@ How the mode is chosen and its starting values in each job:
 | `Permission denied` when starting a launcher | `chmod +x templates/Jobs/*/job.sh` |
 | `png of the 3D plot: install 'kaleido'` (in `save_warnings.txt`) | Install `kaleido`; the interactive `.html` was saved anyway |
 | `Missing scientific-library function: ...` | `MyLib.py` lacks a function required by the analysis |
+| `scoring_surfaces_mm must be a list with at least one position [mm].` / `... must contain different positions ...` / `... must contain only numbers [mm].` (BarOfCharge) | The list of surfaces is empty, has repeated positions or contains something that is not a number |
+| `File not found: <path> (current folder: ...)` / `The vacuum file does not exist: ...` (ScatterersCharacterization) | The path of the file is wrong or relative to another folder: use an absolute path |
+| `No row of the file is within X cm of the scoring surface z = Y cm. z values found in the file: [...]` | A value of `positions_scoring` does not match the `scoring position` column of the file (unit or reference), or the `tolerance` is too small |
+| `... no particle visits the scoring surfaces [...] in this order` | The file does not have, for each particle, one row per surface in consecutive rows; the message lists the rows found for each surface. Check `column_names` too: one name per column |
+| `Contribution k (...): it must lie between surface k-1 and surface k` / `kind and centroid are required` / `a distributed contribution needs its length [mm]` | The geometry of a contribution is incomplete or outside its two surfaces (section 3.5) |
+| `Il fit gaussiano della PDF non ha restituito una sigma valida` (deconvolution) | The width of the source is zero or too small for the grid: set `FWHM_0` > 0 (section 3.5) |
 | `Scatterer table error: ...` | A row of `scatterer_table` is not valid; compare it with the default tables of section 3.2 |
 | `Base library lacks expected helpers: [...]` | The light-analysis block is missing from `MyLib.py` (IntermediateEnergies) |
 | Exit code 1 with `FileNotFoundError ... CARBON` (IntermediateEnergies) | The root has no `CARBON/` folder: the missing folder is recorded as an error; use `allow_partial` if you only analyse protons |

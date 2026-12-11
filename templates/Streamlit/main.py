@@ -28,6 +28,7 @@ from lib import MyLib
 from lib.StreamlitLib import (
     get_default_parameters,
     run_analysis,
+    surface_settings_widgets,
     validate_inputs,
 )
 
@@ -85,8 +86,8 @@ with st.sidebar:
     )
 
     st.header("General parameters")
-    # INPUT: Tick if the ripple filters are in the beam line. It changes how window/nozzle/air
-    #        contributions are separated and which energy-loss fit is used.
+    # INPUT: Tick if the ripple filters are in the beam line. It changes which energy-loss fit is used
+    #        (the contribution that contains the filters is chosen in "Scoring surfaces and contributions").
     params["ripple_filters"] = st.checkbox("Use ripple filters",value=bool(params.get("ripple_filters", False)),)
     
     cleaning_cut_options = [
@@ -184,18 +185,14 @@ with st.sidebar:
     # INPUT: Charge number of the projectile (1 for protons, 6 for carbon ions).
     params["z"] = st.number_input("z", value=float(params["z"]), step=1.0)
 
-    st.header("Scoring surfaces")
-    # INPUT: Scoring-surface positions [cm], comma-separated and in beam order. They must match the
-    #        surfaces present in the files (e.g. -96, -60, 0, 100).
-    scoring_text = st.text_input(
-        "positions_scoring [cm]",
-        value=", ".join(str(x) for x in params["positions_scoring"]),
-        help="Values must be separated by a comma.",
-    )
-    try:
-        params["positions_scoring"] = [float(x.strip()) for x in scoring_text.split(",") if x.strip()]
-    except ValueError:
-        st.error("The positions_scoring variable has non-numeric values.")
+    st.header("Scoring surfaces and contributions")
+    # INPUT: Number of scoring surfaces (at least 1), their positions [cm] in beam order (they must match
+    #        the surfaces present in the files, e.g. -96, -60, 0, 100) and, for each contribution (the
+    #        material before surface 1 and the material between consecutive surfaces), an optional name
+    #        (default "Material before surface 1", "Material between surface 1 and 2", ...), the run in
+    #        which it is measured (vacuum by default, or air) and, optionally, its air length [mm].
+    #        The widgets are drawn by `StreamlitLib.surface_settings_widgets`.
+    surface_settings_widgets(st, params, key_prefix="parallel_")
 
     st.header("Execution")
     # INPUT: Button that validates the inputs and launches `run_whole` on the vacuum and air files.
@@ -685,12 +682,18 @@ with results_tab:
                     )
 
                     if validation_figure is None:
-                        st.info(
-                            f"No spatial validation figure is available "
-                            f"for {dataset_label}. "
-                            "Check that spatial validation is enabled "
-                            "and run the analysis again."
-                        )
+                        if results_obj.get("reconstruction_methods_available") is False:
+                            st.info(
+                                "The prediction and reconstruction methods were not run: "
+                                + str(results_obj.get("reconstruction_methods_note") or "")
+                            )
+                        else:
+                            st.info(
+                                f"No spatial validation figure is available "
+                                f"for {dataset_label}. "
+                                "Check that spatial validation is enabled "
+                                "and run the analysis again."
+                            )
                         continue
 
                     if not isinstance(

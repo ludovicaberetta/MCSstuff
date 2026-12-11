@@ -1,15 +1,15 @@
 #!/bin/bash
 # Run the CT / bar-of-charge analysis from the command line (also usable on a cluster node).
 #
-# Usage (from anywhere):  templates/JobAndInputs/RunMeCT.sh [input_file.json]
-#   input file: default InputCT.json in this folder
+# Usage (from anywhere):  templates/Jobs/BarOfCharge/job.sh [input_file.json]
+#   input file: default config.json in this folder
 # Relative paths written inside the .json file are relative to the repository root.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="${HERE%/templates/*}"
 if [ ! -f "$REPO_DIR/lib/MyLib.py" ]; then echo "Cannot find lib/MyLib.py in $REPO_DIR" >&2; exit 2; fi
-JOB="JobCT.py"
-INPUT="${1:-$HERE/InputCT.json}"
+JOB="job.py"
+INPUT="${1:-$HERE/config.json}"
 
 echo " starting CT / bar-of-charge job at `date` in folder `pwd` as `whoami` on `hostname`..."
 

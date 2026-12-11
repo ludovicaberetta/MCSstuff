@@ -129,6 +129,101 @@ def apply_cut_defaults(params: Dict[str, Any]) -> Dict[str, Any]:
     return params
 
 
+def apply_surface_defaults(params: Dict[str, Any], library_module: Any) -> Dict[str, Any]:
+    """Check the scoring-surface settings and write the complete values in `params`.
+
+    The number of scoring surfaces is the length of `positions_scoring` (at least 1). There is one contribution per
+    surface: the material before surface 1 and the material between consecutive surfaces. After this call
+    `contribution_names`, `contribution_sources`, `air_lengths_mm`, `contribution_kinds`, `contribution_centers_cm` and `contribution_lengths_mm` of `params` have one entry per contribution
+    (default names 'Material before surface 1', 'Material between surface 1 and 2', ...; default source 'vacuum'), so
+    that `parameters_used.json` shows exactly what was used.
+
+    Args:
+        params: Parameter dict (modified in place).
+        library_module: Module that provides `normalize_surface_setup` (MyLib).
+
+    Returns:
+        The setup dict returned by `normalize_surface_setup`. Raises KeyError or ValueError if the settings are invalid.
+    """
+    setup = library_module.normalize_surface_setup(params)
+    params["contribution_names"] = list(setup["names"])
+    params["contribution_sources"] = list(setup["sources"])
+    params["air_lengths_mm"] = list(setup["air_lengths_mm"])
+    params["contribution_kinds"] = list(setup["kinds"])
+    params["contribution_centers_cm"] = list(setup["centers_cm"])
+    params["contribution_lengths_mm"] = list(setup["lengths_mm"])
+    return setup
+
+
+def check_surface_settings(params: Dict[str, Any], library_module: Any,
+                           supported_surfaces: Optional[Iterable[int]] = None) -> List[str]:
+    """Check the scoring-surface settings and complete them with the defaults.
+
+    Args:
+        params: Parameter dict (completed in place with names, sources and air lengths).
+        library_module: Module that provides `normalize_surface_setup` (MyLib).
+        supported_surfaces: Optional collection of the numbers of surfaces the analysis can handle (None = any).
+
+    Returns:
+        List of error messages (empty if everything is valid).
+    """
+    try:
+        setup = apply_surface_defaults(params, library_module)
+    except (KeyError, ValueError) as exc:
+        return [f"Scoring surfaces: {exc}"]
+    if supported_surfaces is not None and setup["n_surfaces"] not in set(supported_surfaces):
+        allowed = ", ".join(str(n) for n in sorted(set(supported_surfaces)))
+        return [f"This analysis supports {allowed} scoring surfaces for now, but {setup['n_surfaces']} were given "
+                f"in positions_scoring."]
+    return []
+
+
+def surface_setup_table(params: Dict[str, Any], library_module: Any) -> pd.DataFrame:
+    """Table of the scoring surfaces and of the contributions between them (what the analysis uses).
+
+    Args:
+        params: Parameter dict with `positions_scoring` and the optional contribution settings.
+        library_module: Module that provides `normalize_surface_setup` (MyLib).
+
+    Returns:
+        DataFrame with one row per contribution: number, name, source run, the surfaces that bound it (position in
+        cm; empty for the beam start) and the air length in mm (empty if not given).
+    """
+    setup = library_module.normalize_surface_setup(params)
+    positions = setup["positions_cm"]
+    rows = []
+    for k in range(setup["n_surfaces"]):
+        rows.append({
+            "contribution": k + 1,
+            "name": setup["names"][k],
+            "source_run": setup["sources"][k],
+            "from_surface": k if k >= 1 else None,
+            "from_position_cm": positions[k - 1] if k >= 1 else None,
+            "to_surface": k + 1,
+            "to_position_cm": positions[k],
+            "air_length_mm": setup["air_lengths_mm"][k],
+            "kind": setup["kinds"][k],
+            "center_cm": setup["centers_cm"][k],
+            "length_mm": setup["lengths_mm"][k],
+        })
+    return pd.DataFrame(rows)
+
+
+def save_surface_setup(saver: "ResultSaver", params: Dict[str, Any], library_module: Any) -> None:
+    """Save the table of the scoring surfaces and contributions as `scoring_surfaces_and_contributions.csv`.
+
+    Args:
+        saver: ResultSaver of the job.
+        params: Parameter dict.
+        library_module: Module that provides `normalize_surface_setup` (MyLib).
+
+    Returns:
+        None.
+    """
+    saver.table(surface_setup_table(params, library_module), "scoring_surfaces_and_contributions",
+                description="Scoring surfaces, contributions between them, their names and source runs")
+
+
 def table_from_config(value: Any, columns: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Read a table given in the JSON file either as a list of rows or as the path of a .csv file.
 

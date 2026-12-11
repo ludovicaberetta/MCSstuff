@@ -6,6 +6,7 @@ no suffix = parallel-beam analysis (`streamlit_main.py`), `_simulations` = match
 (`streamlit_main_simulations.py`), `_CT` = CT / bar-of-charge analysis (`streamlit_main_CT.py`).
 
 Sections
+  0. Scoring surfaces and contributions (shared by the interfaces)
   1. Parallel-beam analysis
   2. Matched-beam analysis (suffix `_simulations`)
   3. CT / bar-of-charge analysis (suffix `_CT`)
@@ -34,6 +35,189 @@ from . import MyLib
 
 
 # ================================================================================================
+# 0. Scoring surfaces and contributions (shared by the interfaces)
+# ================================================================================================
+
+LEGACY_CONTRIBUTION_DEFAULTS: Dict[str, Any] = {
+    "contribution_names": ["Vacuum window", "Nozzle", "60 cm of air", "100 cm of air"],
+    "contribution_sources": ["vacuum", "vacuum", "air", "air"],
+    "air_lengths_mm": [133, 160, 600, 1000],
+    # Geometry of the original contributions for the default surfaces (-96, -60, 0, 100 cm): kind, centroid [cm]
+    # and length [mm] of the distributed ones.
+    "contribution_kinds": ["point", "distributed", "distributed", "distributed"],
+    "contribution_centers_cm": [-109.3, -81.55, -30.0, 50.0],
+    "contribution_lengths_mm": [None, 220.0, 600.0, 1000.0],
+}
+
+
+def validate_surface_settings(params: Dict[str, Any], supported_surfaces=None) -> list[str]:
+    """
+    Check the scoring-surface settings: at least one surface, increasing positions, one optional name per contribution (all different), source 'vacuum' or 'air', positive air lengths, valid ripple-filter contribution and, if the geometry is given, kind / centroid / length of every contribution consistent with the surfaces.
+
+    Args:
+        params: Parameter dict with `positions_scoring` and the optional `contribution_names`, `contribution_sources`, `air_lengths_mm`, `ripple_filters`, `ripple_filter_contribution`.
+        supported_surfaces: Optional collection with the numbers of surfaces the analysis can handle (None = any number).
+
+    Returns:
+        List of error messages (empty if the settings are valid).
+    """
+    try:
+        setup = MyLib.normalize_surface_setup(params)
+    except (KeyError, ValueError, TypeError) as exc:
+        return [f"Scoring surfaces: {exc}"]
+    if supported_surfaces is not None and setup["n_surfaces"] not in set(supported_surfaces):
+        allowed = ", ".join(str(n) for n in sorted(set(supported_surfaces)))
+        return [f"This analysis supports {allowed} scoring surfaces for now, but {setup['n_surfaces']} were given."]
+    if setup["geometry_ok"]:
+        return MyLib.contribution_geometry_problems(setup)
+    return []
+
+
+def contribution_summary_table(params: Dict[str, Any]) -> pd.DataFrame:
+    """
+    Table of the contributions as the analysis will use them (names completed with the defaults).
+
+    Args:
+        params: Parameter dict with `positions_scoring` and the optional contribution settings.
+
+    Returns:
+        DataFrame with one row per contribution: number, name, source run, bounding surfaces [cm], air length [mm], kind, centroid [cm] and length [mm].
+    """
+    setup = MyLib.normalize_surface_setup(params)
+    positions = setup["positions_cm"]
+    rows = []
+    for k in range(setup["n_surfaces"]):
+        rows.append({
+            "Contribution": k + 1,
+            "Name": setup["names"][k],
+            "Measured in the run": setup["sources"][k],
+            "From [cm]": positions[k - 1] if k >= 1 else "beam start",
+            "To [cm]": positions[k],
+            "Air length [mm]": setup["air_lengths_mm"][k],
+            "Kind": setup["kinds"][k],
+            "Centroid [cm]": setup["centers_cm"][k],
+            "Length [mm]": setup["lengths_mm"][k],
+        })
+    return pd.DataFrame(rows)
+
+
+def surface_settings_widgets(st, params: Dict[str, Any], key_prefix: str = "surf_", with_sources: bool = True,
+                             with_air_lengths: bool = True, with_geometry: bool = True) -> list[str]:
+    """
+    Draw the inputs of the scoring surfaces and of the contributions between them, and write the values in `params`.
+
+    The user chooses the number of surfaces (at least 1), the position of each and, for each contribution (the material before surface 1 and the material between consecutive surfaces), an optional name (empty = 'Material before surface 1', 'Material between surface 1 and 2', ...), the run in which it is measured ('vacuum' by default or 'air') and, optionally, its air length. With `with_geometry` it also says what kind of scatterer each contribution is (thin = 'point', extended = 'distributed'), where its centroid is [cm] and, if extended, how long it is [mm]. If the ripple filters are used, the user also says in which contribution they are.
+
+    Args:
+        st: The `streamlit` module (passed in, so that this file does not import Streamlit).
+        params: Parameter dict, modified in place (`positions_scoring`, `contribution_names`, `contribution_sources`, `air_lengths_mm`, `ripple_filter_contribution`).
+        key_prefix: Prefix of the widget keys (to have several pages or revisions without clashes). Default: 'surf_'.
+        with_sources: Show the choice of the source run of each contribution. Default: True.
+        with_air_lengths: Show the optional air length of each contribution. Default: True.
+        with_geometry: Show the kind (point / distributed), the centroid and the length of each contribution, needed by the reconstruction and prediction methods. Default: True.
+
+    Returns:
+        List of error messages (empty if the settings are valid); the errors are also shown on the page.
+    """
+    old_positions = list(params.get("positions_scoring") or [0.0])
+    old_names = list(params.get("contribution_names") or [])
+    old_sources = list(params.get("contribution_sources") or [])
+    old_lengths = list(params.get("air_lengths_mm") or [])
+    old_kinds = list(params.get("contribution_kinds") or [])
+    old_centers = list(params.get("contribution_centers_cm") or [])
+    old_extents = list(params.get("contribution_lengths_mm") or [])
+
+    # INPUT: Number of scoring surfaces (at least 1). There is one contribution per surface.
+    n = int(st.number_input("Number of scoring surfaces", min_value=1, max_value=50, value=max(1, len(old_positions)),
+                            step=1, key=key_prefix + "n_surfaces"))
+    positions = []
+    for i in range(n):
+        default = old_positions[i] if i < len(old_positions) else (positions[-1] + 10.0 if positions else 0.0)
+        # INPUT: Position of surface i+1 [cm], in beam order (increasing).
+        positions.append(float(st.number_input(f"Surface {i + 1} position [cm]", value=float(default), step=1.0,
+                                               format="%.3f", key=f"{key_prefix}position_{i}")))
+    params["positions_scoring"] = positions
+
+    names, sources, lengths, length_errors = [], [], [], []
+    kinds, centers, extents = [], [], []
+    st.markdown("**Contributions** (material crossed between the surfaces)")
+    for k in range(n):
+        default_name = MyLib.default_contribution_name(k + 1)
+        # INPUT: Name of the contribution k+1; empty = default name.
+        names.append(st.text_input(f"Name of contribution {k + 1}", value=str(old_names[k]) if k < len(old_names) and old_names[k] else "",
+                                   placeholder=default_name, key=f"{key_prefix}name_{k}"))
+        if with_sources:
+            options = ["vacuum", "air"]
+            current = str(old_sources[k]).lower() if k < len(old_sources) and old_sources[k] else "vacuum"
+            # INPUT: Run in which this contribution is measured: 'vacuum' (solid components) or 'air' (air layers).
+            sources.append(st.selectbox(f"Contribution {k + 1}: measured in the run", options,
+                                        index=options.index(current) if current in options else 0,
+                                        key=f"{key_prefix}source_{k}"))
+        if with_air_lengths:
+            current_length = old_lengths[k] if k < len(old_lengths) and old_lengths[k] is not None else ""
+            # INPUT: Optional air length of the contribution [mm], only for the checks in mrad/sqrt(mm).
+            text = st.text_input(f"Contribution {k + 1}: air length [mm] (optional)", value=str(current_length),
+                                 key=f"{key_prefix}air_length_{k}")
+            if text.strip():
+                try:
+                    lengths.append(float(text))
+                except ValueError:
+                    lengths.append(None)
+                    length_errors.append(f"Air length of contribution {k + 1} is not a number.")
+            else:
+                lengths.append(None)
+        if with_geometry:
+            kind_options = ["point", "distributed"]
+            current_kind = str(old_kinds[k]).lower() if k < len(old_kinds) and old_kinds[k] else "point"
+            # INPUT: Kind of scatterer: 'point' (thin, one kick at the centroid) or 'distributed' (extended, spread around the centroid).
+            kind = st.selectbox(f"Contribution {k + 1}: kind of scatterer", kind_options,
+                                index=kind_options.index(current_kind) if current_kind in kind_options else 0,
+                                key=f"{key_prefix}kind_{k}")
+            low = positions[k - 1] if k >= 1 else positions[0] - 10.0
+            default_center = old_centers[k] if k < len(old_centers) and old_centers[k] is not None else (low + positions[k]) / 2.0
+            # INPUT: Position of the centroid of the contribution [cm]: it must lie between the previous surface and this one.
+            center = float(st.number_input(f"Contribution {k + 1}: centroid [cm]", value=float(default_center), step=1.0,
+                                           format="%.3f", key=f"{key_prefix}center_{k}"))
+            extent = None
+            if kind == "distributed":
+                default_extent = old_extents[k] if k < len(old_extents) and old_extents[k] else 10.0
+                # INPUT: Length of the distributed contribution [mm], centred on the centroid.
+                extent = float(st.number_input(f"Contribution {k + 1}: length [mm]", min_value=0.001, value=float(default_extent),
+                                               step=1.0, format="%.3f", key=f"{key_prefix}extent_{k}"))
+            kinds.append(kind)
+            centers.append(center)
+            extents.append(extent)
+    params["contribution_names"] = names
+    params["contribution_sources"] = sources if with_sources else ["vacuum"] * n
+    params["air_lengths_mm"] = lengths if with_air_lengths else [None] * n
+    if with_geometry:
+        params["contribution_kinds"] = kinds
+        params["contribution_centers_cm"] = centers
+        params["contribution_lengths_mm"] = extents
+    else:
+        for key in ("contribution_kinds", "contribution_centers_cm", "contribution_lengths_mm"):
+            params.pop(key, None)
+
+    if params.get("ripple_filters"):
+        default_ripple = int(params.get("ripple_filter_contribution") or (2 if n >= 2 else 1))
+        # INPUT: Contribution that contains the ripple filters.
+        params["ripple_filter_contribution"] = int(st.number_input(
+            "Contribution that contains the ripple filters", min_value=1, max_value=n,
+            value=min(max(default_ripple, 1), n), step=1, key=key_prefix + "ripple_contribution"))
+    else:
+        params.pop("ripple_filter_contribution", None)
+
+    errors = length_errors + validate_surface_settings(params)
+    for message in errors:
+        st.error(message)
+    if not errors:
+        st.caption("Contributions used: " + "; ".join(
+            f"{k + 1}) {name}" for k, name in enumerate(MyLib.normalize_surface_setup(params)["names"])))
+    return errors
+
+
+
+# ================================================================================================
 # 1. Parallel-beam analysis (former libreriaberetta_streamlit.py)
 # ================================================================================================
 
@@ -59,6 +243,12 @@ COMMON_DEFAULT_PARAMETERS: Dict[str, Any] = {
     "angle_percentile_min": 0.0,
     "angle_percentile_max": 99.0,
     "positions_scoring": [-96.0, -60.0, 0.0, 100.0],
+    "contribution_names": list(LEGACY_CONTRIBUTION_DEFAULTS["contribution_names"]),
+    "contribution_sources": list(LEGACY_CONTRIBUTION_DEFAULTS["contribution_sources"]),
+    "air_lengths_mm": list(LEGACY_CONTRIBUTION_DEFAULTS["air_lengths_mm"]),
+    "contribution_kinds": list(LEGACY_CONTRIBUTION_DEFAULTS["contribution_kinds"]),
+    "contribution_centers_cm": list(LEGACY_CONTRIBUTION_DEFAULTS["contribution_centers_cm"]),
+    "contribution_lengths_mm": list(LEGACY_CONTRIBUTION_DEFAULTS["contribution_lengths_mm"]),
     "tolerance": 0.5,
     "columns": {
         "x - coordinate": "x",
@@ -147,8 +337,10 @@ def validate_inputs(file_vacuum: str, file_air: str, params: Dict[str, Any]) -> 
         errors.append("The vacuum file path is empty.")
     if not file_air:
         errors.append("The air file path is empty.")
-    if "positions_scoring" not in params or len(params["positions_scoring"]) == 0:
-        errors.append("positions_scoring cannot be empty.")
+    for label, file in (("vacuum", file_vacuum), ("air", file_air)):
+        if file and not Path(str(file).strip().strip('"').strip("'")).expanduser().is_file():
+            errors.append(f"The {label} file does not exist: {file}")
+    errors += validate_surface_settings(params)
     if params.get("tolerance", 0) <= 0:
         errors.append("tolerance must be > 0.")
 
@@ -310,6 +502,8 @@ COMMON_DEFAULT_PARAMETERS_simulations: Dict[str, Any] = {
         "cx", "cy", "cz", "total energy", "momentum",
     ],
     "positions_scoring": [-96.0, -60.0, 0.0, 100.0],
+    "contribution_names": list(LEGACY_CONTRIBUTION_DEFAULTS["contribution_names"]),
+    "contribution_sources": list(LEGACY_CONTRIBUTION_DEFAULTS["contribution_sources"]),
     "tolerance": 0.5,
     "columns": {
         "x - coordinate": "x", "y - coordinate": "y",
@@ -417,11 +611,7 @@ def validate_inputs_simulations(file: str, params: Dict[str, Any]) -> list[str]:
     errors: list[str] = []
     if not str(file).strip():
         errors.append("The file path is empty.")
-    positions = params.get("positions_scoring", [])
-    if not positions:
-        errors.append("positions_scoring cannot be empty.")
-    elif not all(isinstance(value, (int, float)) for value in positions):
-        errors.append("positions_scoring must contain only numeric values.")
+    errors += validate_surface_settings(params)  # any number N >= 1 of scoring surfaces
     if float(params.get("tolerance", 0.0)) <= 0.0:
         errors.append("tolerance must be > 0.")
     if params.get("particle_type") not in ("carbon ion", "proton"):
@@ -1800,3 +1990,6 @@ def build_CT_surfaces_export(batch):
                 archive.writestr(prefix+"CT_interactive.html",out["surface_3d"].to_html(include_plotlyjs=True,full_html=True))
         archive.writestr("surfaces_status.csv",pd.DataFrame(summary).to_csv(index=False))
     return buffer.getvalue()
+
+
+

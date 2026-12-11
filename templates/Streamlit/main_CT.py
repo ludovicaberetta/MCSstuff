@@ -1,773 +1,573 @@
-"""Streamlit interface for the PARALLEL-BEAM analysis (vacuum run + air run).
+"""Streamlit interface for the CT / BAR-OF-CHARGE analysis (sinograms, CT, histograms).
 
-Run it with:  python -m streamlit run streamlit_main.py
+Run it from the repository root with:  python -m streamlit run templates/Streamlit/main_CT.py
+
+Four CT branches are shown for each plane: measured profiles, deconvolution with the configured scattering,
+deconvolution with the fitted Gaussian, and the intrinsic fitted bar (two uniforms).
 
 Layout
-  * Sidebar (inputs): particle species, the two input files, cleaning cut, energies, initial beam
-    parameters and scoring-surface positions, then the "Run analysis" button. Every input is explained
-    by a comment placed just above it in this file.
-  * Tabs: Main (description), Run (input check and execution), Results (prints, tracebacks and all
-    plots/tables returned by `MyLib.run_whole`), Export (scatterer table as CSV).
+  * Sidebar (inputs): simulation folder, scoring surfaces (any number >= 1, positions in mm), source model per
+    plane (rotated bar or Gaussian), particle selection, bar-fit options, physical configuration and file
+    format, advanced JSON, Radon filter, then the "Run analysis" button.
+  * Tabs: Files (list of runs and their initial phases), Scatterers (scattering table), Run (input check,
+    execution and optional histogram analysis), Results (static figures, interactive 3D CT, diagnostics, logs),
+    Export (ZIP and JSON downloads).
 
-Logic lives elsewhere: `StreamlitLib.py` (defaults, validation, `run_analysis`) and
-`MyLib.py` (all the scientific code).
+Logic lives elsewhere: `StreamlitLib.py` (defaults, validation, `run_analysis_surfaces`, exports) and `MyLib.py`
+(all the scientific code).
 """
 
-# cd /Users/ludovicaberetta/Desktop/TESI_M/codici/FINALE 
-# python -m streamlit run streamlit_main.py  
+
 
 from __future__ import annotations
-
-
+import hashlib
+import json
+from pathlib import Path
 import pandas as pd
 import streamlit as st
-
-from matplotlib.figure import Figure
-
 from lib import MyLib
+import copy
+
+
+
+
+
 from lib.StreamlitLib import (
-    get_default_parameters,
-    run_analysis,
-    validate_inputs,
+    BEAM_ENERGY_DEFAULTS,
+    STATIC_FIGURE_TITLES,
+    build_CT_export,
+    build_CT_surfaces_export,
+    build_summary_metrics_CT,
+    empty_scatterer_table,
+    get_default_parameters_CT,
+    get_default_scatterer_records,
+    normalize_parameters,
+    prepare_scatterer_table,
+    render_run_settings,
+    run_analysis_surfaces,
+    run_histogram_batch,
+    scan_output_files,
+    validate_inputs_CT,
 )
 
-if "particle_type" not in st.session_state:
-    st.session_state.particle_type = "carbon ion"
 
-if "params" not in st.session_state:
-    st.session_state.params = get_default_parameters(st.session_state.particle_type)
-if "run_output" not in st.session_state:
-    st.session_state.run_output = None
 
-params = st.session_state.params
+st.set_page_config(page_title="CT: four reconstruction branches",layout="wide")
+st.title("CT reconstruction: measured / configured scattering / fitted Gaussian / intrinsic bar")
+st.caption("Both planes use inverse-Radon CT. The first three branches start from the same selected measured projections; the fourth uses the intrinsic two-uniform component of the stored per-view bar fits.")
+UI_VERSION="ct_four_branch_intrinsic_v1"
+if st.session_state.get("ct_ui_version")!=UI_VERSION:
+    st.session_state.ct_run_output=None
+    st.session_state.pop("ct_download_all",None)
+    st.session_state.pop("ct_download",None);st.session_state.pop("ct_used_signature",None)
+    st.session_state.ct_ui_version=UI_VERSION
+if "ct_params" not in st.session_state:st.session_state.ct_params=get_default_parameters_CT()
+if "ct_runs" not in st.session_state:st.session_state.ct_runs=pd.DataFrame(columns=["file","phase_x_deg","phase_y_deg"])
+if "ct_run_output" not in st.session_state:st.session_state.ct_run_output=None
+if "ct_table_version" not in st.session_state:st.session_state.ct_table_version=0
+if "ct_scatterer_editor_version" not in st.session_state:st.session_state.ct_scatterer_editor_version=0
+parameters=normalize_parameters(st.session_state.ct_params);parse_errors=[]
 
-if st.session_state.particle_type == "carbon ion":
-    page_particle_label = "carbon ion"
-elif st.session_state.particle_type == "proton":
-    page_particle_label = "proton"
 
-st.set_page_config(
-    page_title=f"{page_particle_label.capitalize()} beam analysis",
-    layout="wide",
-)
-
-st.title(f"{page_particle_label.capitalize()} beam analysis")
-st.caption("Streamlit interface to visualize and run datasets.")
 
 with st.sidebar:
-    st.header("Particle type")
-
-    # INPUT: Beam species. Changing it reloads ALL default parameters (proton or carbon ion) and
-    #        restarts the page.
-    selected_particle_type = st.selectbox(
-        "Particle",
-        options=["carbon ion", "proton"],
-        index=0 if st.session_state.particle_type == "carbon ion" else 1,
+    MyLib.render_beam_preset_selector(
+        parameters,
+        parse_errors,
     )
 
-    if selected_particle_type != st.session_state.particle_type:
-        st.session_state.particle_type = selected_particle_type
-        st.session_state.params = get_default_parameters(selected_particle_type)
-        st.rerun()
 
-    st.header("Input files")
-    # INPUT: Path of the simulation output file of the VACUUM run (raw columns in the order given by
-    #        `column_names`, all scoring surfaces in one file).
-    file_vacuum = st.text_input(
-        "File Vacuum",
-        value="/Users/ludovicaberetta/Desktop/TESI_M/codici/data/c270/senza_ripple/MCS_VacWindow_DDS_exp_C270_Gauss_Vac_All_noRippFilters001_fort.23",
-    )
-    # INPUT: Path of the matching AIR run file. Vacuum and air are compared to isolate the air
-    #        contribution to the scattering.
-    file_air = st.text_input(
-        "File Air",
-        value="/Users/ludovicaberetta/Desktop/TESI_M/codici/data/c270/senza_ripple/MCS_VacWindow_DDS_exp_C270_Gauss_Air_All_noRippFilters001_fort.23",
+
+    st.caption(
+        f"Rest energy: "
+        f"{parameters['rest_energy']:.6f} MeV — "
+        f"Charge number: {parameters['z']}"
     )
 
-    st.header("General parameters")
-    # INPUT: Tick if the ripple filters are in the beam line. It changes how window/nozzle/air
-    #        contributions are separated and which energy-loss fit is used.
-    params["ripple_filters"] = st.checkbox("Use ripple filters",value=bool(params.get("ripple_filters", False)),)
-    
-    cleaning_cut_options = [
-        "ellipse",
-        "theta",
-        "angle_percentile",
-    ]
 
-    current_cleaning_cut = params.get(
-        "cleaning_cut_mode",
-        "ellipse",
-    )
 
-    if current_cleaning_cut not in cleaning_cut_options:
-        current_cleaning_cut = "ellipse"
+    st.header("Data and analysis")
 
-    # INPUT: Particle selection applied before the analysis: 'ellipse' = phase-space ellipse cut;
-    #        'theta' = percentile cut on theta; 'angle_percentile' = independent percentile cuts on
-    #        x', y', theta and energy loss. Only the parameters of the chosen mode are shown below.
-    params["cleaning_cut_mode"] = st.selectbox(
-        "Cleaning cut mode",
-        options=cleaning_cut_options,
-        index=cleaning_cut_options.index(
-            current_cleaning_cut
+
+
+    folder = st.text_input(
+        "Simulation folder",
+        value=st.session_state.get(
+            "ct_folder",
+            "",
         ),
     )
-    if params["cleaning_cut_mode"] == "ellipse":
-        # INPUT: Mode 'ellipse': fraction of the peak density that defines the cut ellipse
-        #        (0.00001-0.99999). Smaller values keep more particles.
-        params["ellipse_peak_fraction"] = st.number_input(
-            "Ellipse cut fraction",
-            value=float(
-                params.get(
-                    "ellipse_peak_fraction",
-                    0.001,
-                )
-            ),
-            min_value=0.00001,
-            max_value=0.99999,
-            step=0.0001,
-            format="%.5f",
-            key="ellipse_peak_fraction_input",
-        )
-    elif params["cleaning_cut_mode"] == "theta":
-        # INPUT: Mode 'theta': lower percentile of theta to keep (0-100).
-        params["theta_percentile_min"] = st.number_input(
-            "Theta percentile min",
-            value=float(params.get("theta_percentile_min", 0.0)),
-            step=0.1,
-            min_value=0.0,
-            max_value=100.0,
-        )
-        # INPUT: Mode 'theta': upper percentile of theta to keep (0-100).
-        params["theta_percentile_max"] = st.number_input(
-            "Theta percentile max",
-            value=float(params.get("theta_percentile_max", 99.0)),
-            step=0.1,
-            min_value=0.0,
-            max_value=100.0,
-        )
-    elif params["cleaning_cut_mode"] == "angle_percentile":
-        # INPUT: Mode 'angle_percentile': lower percentile kept for each angular variable (0-100).
-        params["angle_percentile_min"] = st.number_input(
-            "Angle percentile min",
-            value=float(params.get("angle_percentile_min", 0.0)),
-            step=0.1,
-            min_value=0.0,
-            max_value=100.0,
-        )
-        # INPUT: Mode 'angle_percentile': upper percentile kept for each angular variable (0-100).
-        params["angle_percentile_max"] = st.number_input(
-            "Angle percentile max",
-            value=float(params.get("angle_percentile_max", 99.0)),
-            step=0.1,
-            min_value=0.0,
-            max_value=100.0,
-        )
-    # INPUT: Maximum distance [cm] between a particle row and the nominal scoring position for the
-    #        row to be assigned to that surface.
-    params["tolerance"] = st.number_input("Tolerance [cm]", value=float(params["tolerance"]), step=0.1)
-    #params["n_bins"] = st.number_input("Global n_bins", value=int(params["n_bins"]), step=10)
-    # INPUT: Rest energy of the particle [MeV] (proton 938.272, carbon-12 ion 11174.8638).
-    params["rest_energy"] = st.number_input("Rest energy [MeV]", value=float(params["rest_energy"]), step=100.0)
-    # INPUT: Kinetic energy of the beam [MeV] (total per particle: carbon defaults to about 4786
-    #        MeV).
-    params["kinetic_energy"] = st.number_input("Kinetic energy [MeV]", value=float(params["kinetic_energy"]), step=100.0)
-    # INPUT: FWHM of the beam at the source plane z0 [mm].
-    params["FWHM_0"] = st.number_input("FWHM_0 [mm]", value=float(params["FWHM_0"]), step=0.5)
-    # INPUT: Initial angular spread (sigma) of x' and y' at the source plane [mrad].
-    params["sigma_0_angle"] = st.number_input("sigma_0_angle [mrad]", value=float(params["sigma_0_angle"]), step=0.1)
-    # INPUT: Initial spread (sigma) of the polar angle theta at the source plane [mrad].
-    params["sigma_0_theta"] = st.number_input("sigma_0_theta [mrad]", value=float(params["sigma_0_theta"]), step=0.1)
-    # INPUT: Position of the source plane along the beam axis [mm].
-    params["z0"] = st.number_input("z0 [mm]", value=float(params["z0"]), step=10.0)
-    # INPUT: Charge number of the projectile (1 for protons, 6 for carbon ions).
-    params["z"] = st.number_input("z", value=float(params["z"]), step=1.0)
 
-    st.header("Scoring surfaces")
-    # INPUT: Scoring-surface positions [cm], comma-separated and in beam order. They must match the
-    #        surfaces present in the files (e.g. -96, -60, 0, 100).
-    scoring_text = st.text_input(
-        "positions_scoring [cm]",
-        value=", ".join(str(x) for x in params["positions_scoring"]),
-        help="Values must be separated by a comma.",
+
+
+    st.session_state.ct_folder = folder
+
+
+
+    parameters["ct_output_dir"] = st.text_input(
+        "Results folder",
+        value=parameters["ct_output_dir"],
+    )
+
+
+
+    surface_text = st.text_input(
+        "Scoring surfaces [mm], JSON list",
+        value=json.dumps(parameters.get("ct_surfaces_mm", [-960., -600., 0., 1000.])),
+        help="Enter only positions actually present in your files; e.g. [-960, -600, 0, 1000].",
     )
     try:
-        params["positions_scoring"] = [float(x.strip()) for x in scoring_text.split(",") if x.strip()]
-    except ValueError:
-        st.error("The positions_scoring variable has non-numeric values.")
-
-    st.header("Execution")
-    # INPUT: Button that validates the inputs and launches `run_whole` on the vacuum and air files.
-    run_button = st.button("Run analysis", type="primary", use_container_width=True)
-
-
-st.session_state.params = params
-
-params["enable_spatial_validation"] = True
-
-params[
-    "spatial_validation_small_change_threshold_mm"
-] = 0.1
-
-params[
-    "spatial_validation_absolute_error"
-] = False
-
-params["spatial_validation_error_plane"] = "x"
+        values = json.loads(surface_text)
+        if not isinstance(values, list) or not values or any(isinstance(v, bool) or not isinstance(v, (int,float)) for v in values):
+            raise ValueError("Use a nonempty JSON list of numeric positions in mm.")
+        positions = [float(v) for v in values]
+        import math
+        if not all(math.isfinite(v) for v in positions) or len(set(positions)) != len(positions):
+            raise ValueError("Positions must be finite and unique.")
+        parameters["ct_surfaces_mm"] = positions
+        parameters["ct_z_mm"] = positions[0]
+    except Exception as exc:
+        parse_errors.append(f"Scoring surfaces: {exc}")
+    if len(parameters.get("ct_surfaces_mm", [])) > 1 and any(parameters.get(k) is not None for k in ("ct_transfer_x", "ct_transfer_y", "ct_ab_x", "ct_ab_y")):
+        parse_errors.append("Multi-surface mode requires default drift transport (custom ct_transfer/ct_ab unsupported).")
+    st.caption("One click runs the surfaces sequentially; source files are reread for each surface. Positions are not auto-detected.")
 
 
-main_tab, run_tab, results_tab, export_tab = st.tabs(
-    ["Main", "Run", "Results", "Export"]
-)
 
-with main_tab:
-    st.subheader("Main")
-    st.markdown(
-        "This interface allows you to run the analysis on a dataset and visualize the results."
+
+    st.caption("Accurate mode is fixed. Each deconvolution branch uses its own automatically selected regularization.")
+    st.header("Source distribution in each plane")
+    options={"Rotated bar: CT":"bar","Gaussian: CT":"gaussian"}
+    for plane,label in (("x","Horizontal plane"),("y","Vertical plane")):
+        chosen=st.selectbox(label,list(options),index=list(options.values()).index(parameters[f"ct_source_model_{plane}"]))
+        parameters[f"ct_source_model_{plane}"]=options[chosen]
+    st.caption("Use the actual source model. The fitted-Gaussian removal may be unavailable for a Gaussian source: total beam width is not pure scattering.")
+    st.header("Joint particle selection")
+    cuts={"None":"none", "angle_percentile":"angle_percentile","theta":"theta","ellipse":"ellipse"}
+    chosen=st.selectbox("Cut mode",list(cuts),index=list(cuts.values()).index(parameters["ct_cut_mode"]))
+    parameters["ct_cut_mode"]=cuts[chosen]
+    if parameters["ct_cut_mode"] in ("theta","angle_percentile"):
+        stem="theta" if parameters["ct_cut_mode"]=="theta" else "angle"
+        parameters[f"{stem}_percentile_min"]=st.number_input(f"Lower {stem} percentile [%]",min_value=0.,max_value=100.,value=float(parameters[f"{stem}_percentile_min"]),step=.1,format="%.6f")
+        parameters[f"{stem}_percentile_max"]=st.number_input(f"Upper {stem} percentile [%]",min_value=0.,max_value=100.,value=float(parameters[f"{stem}_percentile_max"]),step=.1,format="%.6f")
+        if stem=="theta":st.caption("Theta is computed from both projected angles.")
+    elif parameters["ct_cut_mode"]=="ellipse":
+        parameters["ellipse_peak_fraction"]=st.number_input("Ellipse peak fraction (not retained-particle fraction)",min_value=.000001,max_value=.999999,value=float(parameters["ellipse_peak_fraction"]),step=.001,format="%.6f")
+        st.caption("Particles must pass the ellipses in BOTH phase-space planes.")
+    st.caption("Selection remains joint. All branches use the same selected population.")
+    with st.expander("Gaussian component from the bar-profile fit"):
+        parameters["ct_fit_rectangular"]=st.checkbox("Impose rectangular intrinsic profile (b = 0)",value=bool(parameters["ct_fit_rectangular"]))
+        parameters["ct_fit_quadrature_order"]=int(st.number_input("Fit bin-integration order",min_value=8,max_value=128,value=int(parameters["ct_fit_quadrature_order"]),step=8))
+        st.caption("Unchecked: general trapezoid convolved with a Gaussian. The fitted Gaussian is a comparison kernel, not necessarily pure scattering.")
+    with st.expander("Physical configuration and file format"):
+        st.caption("Fixed source transformation: do not substitute phase-dependent RMS Twiss values.")
+        text=st.text_area("Column names in actual file order: one per line",value="\n".join(parameters["column_names"]),height=170)
+        parameters["column_names"]=[v.strip() for v in text.splitlines() if v.strip()]
+        parameters["ct_position_to_mm"]=st.number_input("Raw-position conversion to mm",min_value=.000001,value=float(parameters["ct_position_to_mm"]))
+        parameters["ct_tolerance_mm"]=st.number_input("Scoring tolerance [mm]",min_value=.000001,value=float(parameters["ct_tolerance_mm"]),format="%.6f")
+        parameters["twiss_reference_z_mm"]=st.number_input("Source reference position [mm]",value=float(parameters["twiss_reference_z_mm"]))
+        for plane in ("x","y"):
+            st.markdown(f"Plane {plane}")
+            for stem,label in (("alpha","Alpha"),("beta","Beta [m]"),("emittance","Emittance scale [mm mrad]")):
+                key=f"twiss_{stem}_{plane}";parameters[key]=st.number_input(f"{label}, plane {plane}",value=float(parameters[key]),format="%.6f")
+            if parameters[f"ct_source_model_{plane}"]=="bar":
+                key=f"bar_full_height_{plane}"
+                parameters[key]=st.number_input(f"Full normalized bar thickness, plane {plane}",min_value=.000001,value=float(parameters[key]),format="%.6f")
+                st.caption("Actual source thickness controls grid resolution, not the fitted reconstructed shape.")
+    with st.expander("Advanced settings and transport"):
+        keys=("ct_surface_column","ct_x_column","ct_y_column","ct_transfer_x","ct_transfer_y","ct_ab_x","ct_ab_y","ct_offset_x_mm","ct_offset_y_mm","ct_equality_filters","ct_weight_column","ct_chunksize","ct_max_angular_gap_deg")
+        text=st.text_area("Advanced JSON",value=json.dumps({key:parameters[key] for key in keys},indent=2),height=250)
+        try:
+            values=json.loads(text)
+            if not isinstance(values,dict) or set(values)-set(keys):raise ValueError("Unknown advanced keys.")
+            parameters.update(values)
+        except Exception as exc:parse_errors.append(f"Advanced JSON: {exc}")
+        st.caption("Default transport is drift; scattering propagation assumes drift after each kick.")
+        filters=["ramp","shepp-logan","cosine","hamming","hann"]
+        parameters["ct_radon_filter"]=st.selectbox("Radon reconstruction filter",filters,index=filters.index(parameters["ct_radon_filter"]))
+    st.caption("Nine paired-plane static figures, including sigma vs phase, and a 4x2 interactive CT surface comparison. Up to 128 display samples per axis. No automatic PNG writes.")
+    run_button=st.button("Run analysis",type="primary",use_container_width=True)
+
+
+
+file_tab,scatterers_tab,run_tab,results_tab,export_tab=st.tabs(["Files","Scatterers","Run","Results","Export"])
+with file_tab:
+    st.subheader("Simulation files and actual initial phases")
+    mode=st.radio("File list",["Scan folder","CSV manifest"],horizontal=True)
+    if mode=="Scan folder":
+        pattern=st.text_input("File pattern",value="**/*fort.22*")
+        phase_regex=st.text_input("Phase regex: named group angle",value=r"phase_(?P<angle>-?\d+(?:\.\d+)?)")
+        if st.button("Find files"):
+            try:
+                st.session_state.ct_runs=scan_output_files(folder,pattern,phase_regex)
+                st.session_state.ct_table_version+=1
+            except Exception as exc:st.error(str(exc))
+    else:
+        upload=st.file_uploader("Upload CSV manifest",type=["csv"])
+        name=st.text_input("Or enter the CSV path",value="runs.csv")
+        if st.button("Load manifest"):
+            try:
+                st.session_state.ct_runs=pd.read_csv(upload if upload is not None else Path(folder).expanduser()/name)
+                st.session_state.ct_table_version+=1
+            except Exception as exc:st.error(str(exc))
+    runs=st.data_editor(st.session_state.ct_runs,num_rows="dynamic",use_container_width=True,key=f"ct_runs_{st.session_state.ct_table_version}")
+    runs=runs.dropna(how="all").copy();st.session_state.ct_runs=runs.copy()
+    st.warning("Scanning proposes the filename phase in both columns. Verify the phases actually applied in each source plane; do not infer them from profile shape.")
+    if parameters["ct_gaussian_phase_from_x"]:
+        st.info("Your existing shared-horizontal schedule for Gaussian y is preserved. The reconstruction schedule can differ from the actual y phase; assigned angles do not establish independent measured vertical rotations.")
+    st.download_button("Download manifest",runs.to_csv(index=False).encode(),file_name="runs.csv",mime="text/csv")
+
+
+
+with scatterers_tab:
+    st.subheader(
+        "Scattering contribution table"
     )
 
+
+
+    st.info(
+        "An empty table gives zero configured scattering: "
+        "measured and physical-correction branches coincide "
+        "within numerical precision. "
+        "The fitted-Gaussian branch is independent and "
+        "may still change the profiles."
+    )
+
+
+
+    st.caption(
+        "point/distributed_total: angular sigmas in mrad. "
+        "distributed_rate: mrad/sqrt(mm). "
+        "Positions in mm."
+    )
+
+
+
+    load_column, clear_column = st.columns(2)
+
+
+
+    with load_column:
+        load_defaults = st.button(
+            "Load default scatterer table",
+            key="ct_load_default_scatterers",
+            use_container_width=True,
+        )
+
+
+
+    with clear_column:
+        clear_table = st.button(
+            "Clear scatterer table",
+            key="ct_clear_scatterers",
+            use_container_width=True,
+        )
+
+
+
+    if load_defaults:
+        try:
+            default_table = (
+                MyLib.default_scatterer_table(
+                    particle_type=parameters["particle_type"],
+                    energy_level=parameters["energy_level"],
+                )
+            )
+
+
+
+            parameters["scatterer_table"] = (
+                MyLib.ct_scatterer_records(
+                    default_table
+                )
+            )
+
+
+
+            st.session_state.ct_scatterer_editor_version += 1
+
+
+
+        except Exception as exc:
+            message = (
+                f"Could not load the selected preset: {exc}"
+            )
+
+
+
+            parse_errors.append(message)
+            st.error(message)
+
+
+
+    if clear_table:
+        parameters["scatterer_table"] = []
+
+
+
+        st.session_state.ct_scatterer_editor_version += 1
+
+
+
+    table = pd.DataFrame(
+        parameters["scatterer_table"]
+    )
+
+
+
+    if table.empty:
+        table = empty_scatterer_table()
+
+
+
+    config = {
+        "kind": st.column_config.SelectboxColumn(
+            "kind",
+            options=[
+                "point",
+                "distributed_total",
+                "distributed_rate",
+            ],
+            required=True,
+        ),
+    }
+
+
+
+    for column in (
+        "z_mm",
+        "z_start_mm",
+        "z_end_mm",
+        "sigma_xp",
+        "sigma_yp",
+    ):
+        options = (
+            {"min_value": 0.0}
+            if column.startswith("sigma")
+            else {}
+        )
+
+
+
+        config[column] = st.column_config.NumberColumn(
+            column,
+            format="%.8g",
+            **options,
+        )
+
+
+
+    edited = st.data_editor(
+        table,
+        num_rows="dynamic",
+        hide_index=True,
+        use_container_width=True,
+        column_config=config,
+        key=(
+            "ct_scatterers_"
+            f"{st.session_state.ct_scatterer_editor_version}"
+        ),
+    )
+
+
+
+    parameters["scatterer_table"] = (
+        edited
+        .astype(object)
+        .where(edited.notna(), None)
+        .to_dict(orient="records")
+    )
+
+
+
+    try:
+        valid = (
+            MyLib.ct_validate_scatterer_table(
+                prepare_scatterer_table(edited)
+            )
+        )
+
+
+
+        parameters["scatterer_table"] = (
+            MyLib.ct_scatterer_records(valid)
+        )
+
+
+
+        left, right = st.columns(2)
+
+
+
+        left.metric(
+            "Spatial scattering sigma x [mm]",
+            (
+                f"{MyLib.ct_scattering_sigma(
+                    parameters, 'x'
+                ):.6g}"
+            ),
+        )
+
+
+
+        right.metric(
+            "Spatial scattering sigma y [mm]",
+            (
+                f"{MyLib.ct_scattering_sigma(
+                    parameters, 'y'
+                ):.6g}"
+            ),
+        )
+
+
+
+    except Exception as exc:
+        parse_errors.append(
+            f"Scatterer table: {exc}"
+        )
+
+
+
+        st.error(str(exc))
+
+
+
+    st.warning(
+        "Default values are an editable starting configuration. "
+        "Verify geometry and scattering sigmas for the actual "
+        "particle, energy and simulated materials. "
+        "Remove components absent from the simulation and avoid "
+        "double-counting combined calibrations."
+    )
+
+
+
+
+
+def numerical_signature():
+    return json.dumps(parameters,sort_keys=True,default=str)+"\n"+folder+"\n"+runs.to_csv(index=False)
+
+
+
+
 with run_tab:
-    st.subheader("Run")
-    errors = validate_inputs(file_vacuum, file_air, params)
-    if errors:
-        for error in errors:
-            st.error(error)
-    else:
-        st.success("The configuration is valid.")
-
-    #st.code(
-    #    f"import MyLib\n"
-    #    f"MyLib.constant_parameters = constant_parameters\n"
-    #    f"MyLib.run_whole({file_vacuum!r}, {file_air!r}, constant_parameters)",
-    #    language="python",
-    #)
-
-    if run_button and not errors:
-        with st.spinner("Pipeline executing..."):
-            st.session_state.run_output = run_analysis(file_vacuum, file_air, params, MyLib)
-
-        if st.session_state.run_output["success"]:
-            st.success(f"Completed the analysis in {st.session_state.run_output['elapsed_seconds']:.2f} s")
+    errors=list(parse_errors)
+    for surface_z in parameters.get("ct_surfaces_mm", [parameters["ct_z_mm"]]):
+        checked=copy.deepcopy(parameters)
+        checked["ct_z_mm"]=surface_z
+        errors.extend(f"z={surface_z:g} mm: {message}" for message in validate_inputs_CT(folder,runs,checked,MyLib))
+    if len(parameters.get("ct_surfaces_mm", [])) > 1 and any(parameters.get(k) is not None for k in ("ct_transfer_x", "ct_transfer_y", "ct_ab_x", "ct_ab_y")):
+        errors.append("Multi-surface mode requires default drift transport.")
+    hist_cfg=render_run_settings(st,parameters,folder,runs)   # NEW
+    if hist_cfg["enabled"]:errors.extend(hist_cfg["errors"])                          # NEW
+    for error in dict.fromkeys(errors):st.error(error)
+    if not errors:st.success("Input checks passed. The backend must return the three CT branches; the intrinsic-bar branch is computed from the stored fits.")
+    if run_button:
+        if errors:st.warning("Correct the input errors before running.")
         else:
-            st.error("Analysis completed with error.")
+            st.session_state.ct_run_output=None;st.session_state.pop("ct_download",None);st.session_state.pop("ct_download_all",None)
+            bar=st.progress(0.);status=st.empty()
+            def progress(payload):
+                bar.progress(min(1.,payload["current"]/max(payload["total"],1)))
+                status.text(payload.get("status",payload.get("file","")))
+            with st.spinner("Selecting particles, fitting bar-Gaussian profiles and reconstructing four CT branches..."):
+                st.session_state.ct_run_output=run_analysis_surfaces(folder,runs,parameters,MyLib,progress)
+            st.session_state.ct_used_signature=numerical_signature()
+            st.session_state.ct_hist_output=None;st.session_state.pop("hist_download",None)   # NEW
+            if hist_cfg["enabled"]:                                                           # NEW
+                with st.spinner("Running histogram analysis (bar of charge)..."):             # NEW
+                    st.session_state.ct_hist_output=run_histogram_batch(folder,runs,parameters,hist_cfg,MyLib,progress)   # NEW
+            if st.session_state.ct_run_output["success"]:st.success(f"Analysis completed in {st.session_state.ct_run_output['elapsed_seconds']:.1f} s.")
+            else:st.warning("One or more surfaces failed. Select each surface in Results to inspect its plots/logs; successful results are retained.")
+
+
+
+# The selected stored surface drives both Results and Export (no rerun).
+batch_output = st.session_state.ct_run_output
+active_output = None
+if batch_output is not None:
+    items = batch_output.get("surfaces", [])
+    if items:
+        with results_tab:
+            st.subheader("Stored scoring surfaces")
+            st.dataframe(pd.DataFrame([
+                {"z_mm": item["z_mm"], "success": item["output"]["success"],
+                 "elapsed_seconds": item["output"]["elapsed_seconds"]}
+                for item in items
+            ]), use_container_width=True)
+            labels = [f"z = {item['z_mm']:g} mm — " + ("completed" if item['output']['success'] else "FAILED") for item in items]
+            chosen_surface = st.selectbox("Surface to display", range(len(items)), format_func=lambda i: labels[i], key="ct_stored_surface")
+        active_output = items[chosen_surface]["output"]
+        export_token=(items[chosen_surface]["z_mm"], id(batch_output))
+        if st.session_state.get("ct_export_surface_token") != export_token:
+            st.session_state.pop("ct_download",None)
+            st.session_state.ct_export_surface_token=export_token
+    else:
+        active_output = batch_output
+
 
 with results_tab:
-    st.subheader("Results")
-    run_output = st.session_state.run_output
-
-    if not run_output:
-        st.info("Please run the analysis.")
+    output=active_output
+    if output is None:st.info("Run the analysis to display the four-branch comparison.")
     else:
-        result_obj = run_output.get("result")
+        if st.session_state.get("ct_used_signature")!=numerical_signature():st.warning("Showing the last run, not the modified settings.")
+        plots_tab,logs_tab=st.tabs(["Plots and diagnostics","Logs"])
+        with plots_tab:
+            if output["success"]:
+                result=output["result"]
+                for warning in result.get("warnings",[]):st.warning(warning)
+                st.dataframe(build_summary_metrics_CT(result),use_container_width=True)
+                with st.expander("Detailed kernel comparison / differences", expanded=False):
+                    MyLib.render_scattering_sigma_comparison(result)
+                phase_options={"Phase used for reconstruction": "reconstruction_phase_deg", "Actual initial source phase": "source_phase_deg", "Effective projection angle": "effective_angle_deg"}
+                phase_choice=st.selectbox("Sigma comparison: horizontal axis", list(phase_options), key="ct_sigma_phase_axis")
+                if phase_options[phase_choice] != "reconstruction_phase_deg":
+                    import matplotlib.pyplot as plt
+                    phase_table,phase_fig=MyLib.ct_plot_sigma_vs_phase(result,phase_options[phase_choice])
+                    try: st.pyplot(phase_fig)
+                    finally: plt.close(phase_fig)
+                st.caption("The default sigma PNG uses the phase schedule used for reconstruction. In Gaussian y this may be assigned from x, not an actual y rotation. All sigmas are spatial widths in mm, at this surface.")
+                st.caption("Each static figure contains both planes. Measured, configured-scattering and fitted-Gaussian branches use the same selected profiles; they are independent, not sequential. The intrinsic-bar branch is parametric: it shows the fitted two-uniform component without the Gaussian, with its own color scale.")
+                for name,title in STATIC_FIGURE_TITLES.items():
+                    st.subheader(title);image=output.get("images",{}).get(name)
+                    if image is None:st.error(f"Missing figure {name}; rerun the updated analysis.");continue
+                    st.image(image,use_container_width=True)
+                    st.download_button(f"Download {title} (PNG)",image,file_name=name+".png",mime="image/png",key="download_"+name)
+                st.subheader("Interactive CT: measured / configured scattering / fitted Gaussian / intrinsic bar")
+                surface=output.get("surface_3d")
+                if surface is None:st.error("Missing interactive comparison; rerun the analysis.")
+                else:
+                    revision=hashlib.sha256(st.session_state.get("ct_used_signature","").encode()).hexdigest()[:16]
+                    surface.update_layout(uirevision=revision)
+                    st.plotly_chart(surface,use_container_width=True,key="ct_three_branch_surface",config={"scrollZoom":True,"displaylogo":False,"displayModeBar":True})
+                    st.download_button("Download interactive 3D HTML",surface.to_html(include_plotlyjs=True,full_html=True).encode(),file_name="CT_density_four_branches.html",mime="text/html")
+                st.caption("Rows: measured, physical correction, fitted-Gaussian correction, intrinsic fitted bar. Surface height is density. An unavailable branch is labeled explicitly, never replaced by a copy of another branch.")
+                with st.expander("Selection, fit and regularization diagnostics"):
+                    for key in ("diagnostics","fit_diagnostics","intrinsic_bar_diagnostics","lambda_history","view_diagnostics"):
+                        st.markdown(f"### {key}");st.dataframe(result.get(key,pd.DataFrame()),use_container_width=True)
+            else:st.info("No completed four-branch reconstruction is available.")
+        with logs_tab:
+            st.text_area("Standard output",output.get("stdout",""),height=200)
+            st.text_area("Standard error",output.get("stderr",""),height=150)
+            st.text_area("Traceback",output.get("traceback",""),height=250)
 
-        #col1, col2, col3 = st.columns(3)
-        #col1.metric("Success", "Yes" if run_output["success"] else "No")
-        #col2.metric("Elapsed [s]", f"{run_output['elapsed_seconds']:.2f}")
-        #col3.metric("stdout lines", len(run_output.get("stdout", "").splitlines()))
 
-        subtab1, subtab2, subtab3 = st.tabs(["Prints", "Tracebacks", "Returnes"])
-
-        with subtab1:
-            # INPUT: Read-only: text printed by the analysis (stdout).
-            st.text_area("Prints", run_output.get("stdout", ""), height=400)
-
-        with subtab2:
-            # INPUT: Read-only: Python traceback if the analysis failed.
-            st.text_area("Tracebacks", run_output.get("traceback", ""), height=300)
-
-        with subtab3:
-            results_obj = run_output.get("result")
-
-            if isinstance(results_obj, dict):
-
-                # Surface histograms vacuum
-                if results_obj.get("surface_slider_vacuum_hist") is not None:
-                    st.markdown("### Surface histograms - Vacuum")
-                    surf_vac = results_obj["surface_slider_vacuum_hist"]
-                    labels = [label for label, _ in surf_vac["options"]]
-
-                    # INPUT: Choose which scoring surface of the VACUUM histograms is displayed.
-                    idx = st.slider(
-                        "Vacuum histogram surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="vac_hist_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(surf_vac["frames_main"][idx], use_container_width=True)
-                    st.image(surf_vac["frames_var"][idx], use_container_width=True)
-
-                # Surface histograms air
-                if results_obj.get("surface_slider_air_hist") is not None:
-                    st.markdown("### Surface histograms - Air")
-                    surf_air = results_obj["surface_slider_air_hist"]
-                    labels = [label for label, _ in surf_air["options"]]
-
-                    # INPUT: Choose which scoring surface of the AIR histograms is displayed.
-                    idx = st.slider(
-                        "Air histogram surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="air_hist_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(surf_air["frames_main"][idx], use_container_width=True)
-                    st.image(surf_air["frames_var"][idx], use_container_width=True)
-
-                # Distribution plots vacuum
-                if results_obj.get("surface_slider_vacuum_distr") is not None:
-                    st.markdown("### Distribution plots - Vacuum")
-                    distr_vac = results_obj["surface_slider_vacuum_distr"]
-                    labels = [label for label, _ in distr_vac["options"]]
-
-                    # INPUT: Choose which scoring surface of the VACUUM phase-space distributions is
-                    #        displayed.
-                    idx = st.slider(
-                        "Scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="vac_distr_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(distr_vac["frames_main"][idx], use_container_width=True)
-
-                # Distribution plots air
-                if results_obj.get("surface_slider_air_distr") is not None:
-                    st.markdown("### Distribution plots - Air")
-                    distr_air = results_obj["surface_slider_air_distr"]
-                    labels = [label for label, _ in distr_air["options"]]
-
-                    # INPUT: Choose which scoring surface of the AIR phase-space distributions is
-                    #        displayed.
-                    idx = st.slider(
-                        "Scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="air_distr_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(distr_air["frames_main"][idx], use_container_width=True)
-
-
-                # 3D Distribution plots vacuum XXP
-                if results_obj.get("phase_space_3d_vacuum") is not None:
-                    st.markdown("### 3D Distribution plots - Vacuum")
-                    distr3d_vac = results_obj["phase_space_3d_vacuum"]
-                    labels = [label for label, _ in distr3d_vac["options"]]
-
-                    # INPUT: Choose which scoring surface of the VACUUM 3D phase-space plot is
-                    #        displayed.
-                    idx = st.slider(
-                        "Vacuum 3D scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="vac_3d_distr_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.plotly_chart(distr3d_vac["figures_xxp"][idx], use_container_width=True)
-                    st.plotly_chart(distr3d_vac["figures_yyp"][idx], use_container_width=True)
-
-                # 3D Distribution plots air
-                if results_obj.get("phase_space_3d_air") is not None:
-                    st.markdown("### 3D Distribution plots - Air")
-                    distr3d_air = results_obj["phase_space_3d_air"]
-                    labels = [label for label, _ in distr3d_air["options"]]
-
-                    # INPUT: Choose which scoring surface of the AIR 3D phase-space plot is
-                    #        displayed.
-                    idx = st.slider(
-                        "Air 3D scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="air_3d_distr_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.plotly_chart(distr3d_air["figures_xxp"][idx], use_container_width=True)
-                    st.plotly_chart(distr3d_air["figures_yyp"][idx], use_container_width=True)
-
-
-                # Evolution vacuum
-                if results_obj.get("evolution_plot_vacuum") is not None:
-                    st.markdown("### Evolution plots - Vacuum")
-                    evo_vac = results_obj["evolution_plot_vacuum"]
-                    if isinstance(evo_vac, tuple) and len(evo_vac) == 2:
-                        fig1, fig2 = evo_vac
-                        st.pyplot(fig1)
-                        st.pyplot(fig2)
-                    elif isinstance(evo_vac, dict):
-                        if evo_vac.get("fig_beam_evolution") is not None:
-                            st.pyplot(evo_vac["fig_beam_evolution"])
-                        if evo_vac.get("fig_twiss_evolution") is not None:
-                            st.pyplot(evo_vac["fig_twiss_evolution"])
-                    else:
-                        st.pyplot(evo_vac)
-
-                # Evolution air
-                if results_obj.get("evolution_plot_air") is not None:
-                    st.markdown("### Evolution plots - Air")
-                    evo_air = results_obj["evolution_plot_air"]
-                    if isinstance(evo_air, tuple) and len(evo_air) == 2:
-                        fig1, fig2 = evo_air
-                        st.pyplot(fig1)
-                        st.pyplot(fig2)
-                    elif isinstance(evo_air, dict):
-                        if evo_air.get("fig_beam_evolution") is not None:
-                            st.pyplot(evo_air["fig_beam_evolution"])
-                        if evo_air.get("fig_twiss_evolution") is not None:
-                            st.pyplot(evo_air["fig_twiss_evolution"])
-                    else:
-                        st.pyplot(evo_air)
-                
-                # Evolution plots Twiss comparison vacuum
-                if results_obj.get("plots_evolution_twiss_fit_vacuum") is not None:
-                    st.markdown("### Evolution plots in vacuum - Twiss parameters, comparison between fit and analytical calculation")
-
-                    twiss_evol_vac = results_obj["plots_evolution_twiss_fit_vacuum"]
-                    labels = [label for label, _ in twiss_evol_vac["options"]]
-
-                    # INPUT: Choose which scoring surface of the VACUUM Twiss-parameter evolution
-                    #        (versus KDE cut) is displayed.
-                    idx = st.slider(
-                        "Scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="vac_twiss_evolution_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(twiss_evol_vac["frames"][idx], use_container_width=True)
-
-                # Evolution plots Twiss comparison air
-                if results_obj.get("plots_evolution_twiss_fit_air") is not None:
-                    st.markdown("### Evolution plots in air - Twiss parameters, comparison between fit and analytical calculation")
-
-                    twiss_evol_air = results_obj["plots_evolution_twiss_fit_air"]
-                    labels = [label for label, _ in twiss_evol_air["options"]]
-                    # INPUT: Choose which scoring surface of the AIR Twiss-parameter evolution
-                    #        (versus KDE cut) is displayed.
-                    idx = st.slider(
-                        "Scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="air_twiss_evolution_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(twiss_evol_air["frames"][idx], use_container_width=True)
-
-                # Comparison plots Twiss parameters vacuum
-                if results_obj.get("plots_comparison_twiss_parameters_vacuum") is not None:
-                    st.markdown("### Comparison Twiss parameters - Vacuum")
-                    twiss_comp_vac = results_obj["plots_comparison_twiss_parameters_vacuum"]
-                    fig_x = twiss_comp_vac
-                    st.pyplot(fig_x)
-
-                # Comparison plots Twiss parameters air
-                if results_obj.get("plots_comparison_twiss_parameters_air") is not None:
-                    st.markdown("### Comparison Twiss parameters - Air")
-                    twiss_comp_air = results_obj["plots_comparison_twiss_parameters_air"]
-                    fig_x = twiss_comp_air
-                    st.pyplot(fig_x)
-
-                # Fit ellips vacuum
-                if results_obj.get("ellipse_comparison_vacuum") is not None:
-                    st.markdown("### Comparison of ellips in vacuum - Statistics vs Fit vs Theoretical")
-
-                    ellips_comparison_vac = results_obj["ellipse_comparison_vacuum"]
-                    labels = [label for label, _ in ellips_comparison_vac["options"]]
-
-                    # INPUT: Choose which scoring surface of the VACUUM Twiss-ellipse comparison is
-                    #        displayed.
-                    idx = st.slider(
-                        "Scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="vac_ellips_comparison_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(ellips_comparison_vac["frames"][idx], use_container_width=True)
-
-                # Fit ellips air
-                if results_obj.get("ellipse_comparison_air") is not None:
-                    st.markdown("### Comparison of ellips in air - Statistics vs Fit vs Theoretical")
-
-                    ellips_comparison_air = results_obj["ellipse_comparison_air"]
-                    labels = [label for label, _ in ellips_comparison_air["options"]]
-
-                    # INPUT: Choose which scoring surface of the AIR Twiss-ellipse comparison is
-                    #        displayed.
-                    idx = st.slider(
-                        "Scoring surface",
-                        min_value=0,
-                        max_value=len(labels) - 1,
-                        value=0,
-                        key="air_ellips_comparison_surface_slider",
-                    )
-
-                    st.markdown(f"**Surface selected:** {labels[idx]}")
-                    st.image(ellips_comparison_air["frames"][idx], use_container_width=True)
-
-
-                # Comparison plots
-                if results_obj.get("plot_comparisons") is not None:
-                    st.markdown("### Vacuum vs Air comparison")
-                    comp = results_obj["plot_comparisons"]
-                    if isinstance(comp, tuple) and len(comp) ==2:
-                        fig1, fig2 = comp
-                        st.pyplot(fig1)
-                        st.pyplot(fig2)
-                    elif isinstance(comp, dict):
-                        if comp.get("comparison statistics") is not None:
-                            st.pyplot(comp["comparison statistics"])
-                        if comp.get("comparison twiss") is not None:
-                            st.pyplot(comp["comparison twiss"])
-                    else:
-                        st.pyplot(comp)
-
-
-                # Checks
-                if results_obj.get("plot_checks_stats") is not None:
-                    st.markdown("### Air scattering checks")
-                    checks = results_obj["plot_checks_stats"]
-                    if isinstance(checks, dict):
-                        if checks.get("plot_checks") is not None:
-                            st.pyplot(checks["plot_checks"])
-                        else:
-                            st.write(checks)
-                    else:
-                        st.pyplot(checks)
-
-                # Percentile comparison
-                if results_obj.get("plot_comparison_percentile") is not None:
-                    st.markdown("### Percentile comparison")
-                    pct = results_obj["plot_comparison_percentile"]
-                    if isinstance(pct, dict):
-                        if pct.get("plot_comparison_percentile") is not None:
-                            st.pyplot(pct["plot_comparison_percentile"])
-                        else:
-                            st.write(pct)
-                    else:
-                        st.pyplot(pct)
-
-                # Returned tables
-                table_keys = [
-                    "scatterers_comparison",
-                    "direct_methods_comparison",
-                    "inverse_methods_comparison",
-                    "direct_methods_comparison_withair",
-                    "inverse_methods_comparison_withair",
-                    #"direct_methods_comparison_withair_angle",
-                    "direct_methods_comparison_withair_total",
-                    "inverse_methods_comparison_withair_total",
-                    #"direct_methods_comparison_withair_angle_total",
-                    #"comparison_convolution",
-                ]
-
-                st.markdown("### Returned tables")
-                for key in table_keys:
-                    obj = results_obj.get(key)
-                    if obj is not None:
-                        st.markdown(f"#### {key}")
-                        if isinstance(obj, pd.DataFrame):
-                            st.dataframe(obj, use_container_width=True)
-                        elif isinstance(obj, dict):
-                            st.write(obj)
-                        else:
-                            st.write(obj)
-
-                if results_obj.get("plot_comparisons_of_dataframes") is not None:
-                    st.markdown("### Methods comparison")
-                    pct = results_obj["plot_comparisons_of_dataframes"]
-                    if isinstance(pct, dict):
-                        if pct.get("plot_comparisons_of_dataframes") is not None:
-                            st.pyplot(pct["plot_comparisons_of_dataframes"])
-                        else:
-                            st.write(pct)
-                    else:
-                        st.pyplot(pct)
-
-
-                # ==================================================
-                # SPATIAL VALIDATION: ERROR FIGURES ONLY
-                # ==================================================
-
-                st.markdown(
-                    "## Spatial validation of the methods"
-                )
-
-                # ==================================================
-                # SPATIAL PROFILES: GAUSSIANS AND WIENER PDF
-                # ==================================================
-
-                profile_groups = (
-                    (
-                        "spatial_validation_profiles_vacuum",
-                        "Vacuum",
-                        "vacuum",
-                    ),
-                    (
-                        "spatial_validation_profiles_air",
-                        "Air",
-                        "air",
-                    ),
-                    (
-                        "spatial_validation_profiles_simulation",
-                        "Simulation",
-                        "simulation",
-                    ),
-                )
-
-                for result_key, dataset_label, widget_prefix in profile_groups:
-                    profiles = results_obj.get(result_key)
-
-                    if not profiles:
-                        continue
-
-                    st.markdown(
-                        f"## Spatial profiles — {dataset_label}"
-                    )
-
-                    # INPUT: Choose which scoring surface of the spatial-profile figures (vacuum or
-                    #        air group, depending on the loop) is displayed.
-                    selected_index = st.selectbox(
-                        "Scoring surface",
-                        options=list(range(len(profiles))),
-                        format_func=lambda index, items=profiles: (
-                            f"z = {items[index]['z_cm']:g} cm"
-                        ),
-                        key=f"{widget_prefix}_spatial_profile_surface",
-                    )
-
-                    st.pyplot(
-                        profiles[selected_index]["figure"],
-                        clear_figure=False,
-                    )
-
-                    st.caption(
-                        "Selected-particle histograms in the X and Y planes, "
-                        "Gaussian fits of the data and Gaussian profiles "
-                        "constructed from the forward-method predictions."
-                    )
-
-                for validation_key, dataset_label in (
-                    (
-                        "spatial_validation_vacuum",
-                        "Vacuum",
-                    ),
-                    (
-                        "spatial_validation_air",
-                        "Air",
-                    ),
-                ):
-                    validation_figure = results_obj.get(
-                        validation_key
-                    )
-
-                    st.markdown(
-                        f"### {dataset_label}"
-                    )
-
-                    if validation_figure is None:
-                        st.info(
-                            f"No spatial validation figure is available "
-                            f"for {dataset_label}. "
-                            "Check that spatial validation is enabled "
-                            "and run the analysis again."
-                        )
-                        continue
-
-                    if not isinstance(
-                        validation_figure,
-                        Figure,
-                    ):
-                        st.warning(
-                            f"The spatial validation result for "
-                            f"{dataset_label} uses an outdated or "
-                            f"unexpected format: "
-                            f"{type(validation_figure).__name__}. "
-                            "Run the analysis again with the updated code."
-                        )
-                        continue
-
-                    st.pyplot(
-                        validation_figure,
-                        clear_figure=False,
-                    )
-
-
-            #scalar_df, nested_df = extract_result_objects(run_output.get("result"))
-            #if not scalar_df.empty:
-            #    st.markdown("#### Returned scalars")
-            #    st.dataframe(scalar_df, width="stretch")
-            #if not nested_df.empty:
-            #    st.markdown("#### Returned complex objects")
-            #    st.dataframe(nested_df, width="stretch")
-            #if scalar_df.empty and nested_df.empty:
-            #    st.info("`run_whole()` returned no structured object, or returned `None`.")
 
 with export_tab:
-    st.subheader("Export scatterers table")
-
-    run_output = st.session_state.run_output
-
-    if not run_output or not run_output.get("success", False):
-        st.info("Run the analysis before exporting the table.")
-
-    else:
-        result_obj = run_output.get("result", {})
-
-        if not isinstance(result_obj, dict):
-            st.error("The analysis did not return a valid results dictionary.")
-
-        else:
-            export_table = result_obj.get("export_table_scatterers")
-
-            if export_table is None:
-                st.warning("The table 'export_table_scatterers' is not available.")
-
-            else:
-                st.markdown("### Table preview")
-
-                if isinstance(export_table, pd.DataFrame):
-                    st.dataframe(export_table, use_container_width=True)
-
-                elif isinstance(export_table, dict):
-                    for table_name, table_value in export_table.items():
-                        if isinstance(table_value, pd.DataFrame):
-                            st.markdown(f"#### {table_name}")
-                            st.dataframe(table_value, use_container_width=True)
-                        else:
-                            st.write(table_name, table_value)
-
-                else:
-                    st.write(export_table)
-
-                csv_bytes = MyLib.build_scatterers_csv_export(export_table)
-
-                # INPUT: Download the scatterers table of the selected export as a CSV file.
-                st.download_button(
-                    label="Download scatterers table (.csv)",
-                    data=csv_bytes,
-                    file_name="export_table_scatterers.csv",
-                    mime="text/csv",
-                    use_container_width=True,
-                )
-
-st.divider()
+    if batch_output and batch_output.get("multi_surface"):
+        st.write("Batch output folder:", batch_output["output_dir"])
+        if st.button("Prepare ALL surfaces ZIP"):
+            st.session_state.ct_download_all = build_CT_surfaces_export(batch_output)
+        if "ct_download_all" in st.session_state:
+            st.download_button("Download ALL scoring surfaces", st.session_state.ct_download_all,
+                               file_name="CT_all_surfaces.zip", mime="application/zip")
+    st.download_button("Download parameters",json.dumps(parameters,indent=2,default=str).encode(),file_name="parameters_CT.json",mime="application/json")
+    output=active_output
+    if output and output["success"]:
+        st.write("Results folder:",output["result"]["output_dir"])
+        if st.button("Prepare results ZIP"):st.session_state.ct_download=build_CT_export(output["result"])
+        if "ct_download" in st.session_state:
+            st.download_button("Download all four branches and diagnostics",st.session_state.ct_download,file_name="CT_four_branches_results.zip",mime="application/zip")
+    else:st.info("Complete an analysis before exporting results.")
+st.session_state.ct_params=parameters
