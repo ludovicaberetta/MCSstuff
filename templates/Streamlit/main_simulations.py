@@ -28,6 +28,7 @@ from lib import MyLib
 from lib.StreamlitLib import (
     get_default_parameters_simulations,
     run_analysis_simulations,
+    surface_settings_widgets,
     validate_inputs_simulations,
 )
 
@@ -251,22 +252,15 @@ with st.sidebar:
     ):
         st.warning("Kinetic energy differs from the selected preset. Scatterer coefficients have NOT been recalculated or interpolated; check their applicability.")
 
-    st.header("Scoring surfaces")
-    # INPUT: Scoring-surface positions [cm], comma-separated and in beam order; they must match the
-    #        surfaces present in the file.
-    scoring_text = st.text_input(
-        "positions_scoring [cm]",
-        value=", ".join(str(x) for x in params["positions_scoring"]),
-        help="Values must be separated by commas.", key=prefix+"positions_scoring",
-    )
-    scoring_input_error = None
-    try:
-        params["positions_scoring"] = [
-            float(x.strip()) for x in scoring_text.split(",") if x.strip()
-        ]
-    except ValueError:
-        scoring_input_error = "positions_scoring contains non-numeric values."
-        st.error(scoring_input_error)
+    st.header("Scoring surfaces and contributions")
+    # INPUT: Number of scoring surfaces (at least 1), their positions [cm] in beam order (they must match
+    #        the surfaces present in the file) and an optional name for each contribution (the material
+    #        before surface 1 and the material between consecutive surfaces; default "Material before
+    #        surface 1", "Material between surface 1 and 2", ...). The widgets are drawn by
+    #        `StreamlitLib.surface_settings_widgets`; here the run of each contribution is not needed
+    #        because the simulation is a single file.
+    surface_settings_widgets(st, params, key_prefix=prefix, with_sources=False, with_air_lengths=False)
+    scoring_input_error = None  # the surface settings are checked by `validate_inputs_simulations`
     st.header("Execution")
     # INPUT: Button that validates the inputs and launches `run_whole_simulations`.
     run_button = st.button("Run analysis", type="primary", use_container_width=True)

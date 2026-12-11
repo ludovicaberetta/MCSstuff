@@ -5,7 +5,7 @@
     "file": "Path of the simulation output file (matched-beam run, all scoring surfaces in one file).",
     "energy_level": "'minimum' or 'maximum' calibrated beam preset; it sets the kinetic energy and the default scatterer table.",
     "scatterer_table": "'default' (table of the preset), or the path of a .csv file, or a list of rows. Columns: component, name, kind, z_mm, z_start_mm, z_end_mm, sigma_xp, sigma_yp. kind: 'point' or 'distributed_total' (sigma in mrad), 'distributed_rate' (mrad/sqrt(mm)).",
-    "parameters": "Only the parameters that differ from the preset defaults. selected_scatterers: components present in the simulation (vacuum_window, nozzle, air, ripple_filters). cleaning_cut_mode: 'ellipse', 'theta' or 'angle_percentile'. tolerance [cm]; positions_scoring [cm]; FWHM_0_x/FWHM_0_y [mm]; twiss_alpha_x/y, twiss_beta_x/y [m], twiss_emittance_x/y [mm mrad] at twiss_reference_z_mm; z0 [mm]; z = charge number."
+    "parameters": "Only the parameters that differ from the preset defaults. selected_scatterers: components present in the simulation (vacuum_window, nozzle, air, ripple_filters). cleaning_cut_mode: 'ellipse', 'theta' or 'angle_percentile'. tolerance [cm]; positions_scoring [cm]: the scoring surfaces in beam order; their number N (at least 1) is the length of the list. There is one contribution per surface: the material before surface 1 and the material between consecutive surfaces. contribution_names: one name per contribution; an empty string or a missing entry gives the default 'Material before surface 1', 'Material between surface 1 and 2', ... contribution_sources: for each contribution the run in which it is measured, 'vacuum' (default) or 'air'. air_lengths_mm (optional): air length of each contribution [mm], used only for the checks in mrad/sqrt(mm); null if unknown. Other parameters: FWHM_0_x/FWHM_0_y [mm]; twiss_alpha_x/y, twiss_beta_x/y [m], twiss_emittance_x/y [mm mrad] at twiss_reference_z_mm; z0 [mm]; z = charge number."
   },
   "file": "path/to/simulation_fort.22",
   "output_dir": "path/to/results_simulations",
@@ -22,6 +22,18 @@
       -60.0,
       0.0,
       100.0
+    ],
+    "contribution_names": [
+      "Vacuum window",
+      "Nozzle",
+      "60 cm of air",
+      "100 cm of air"
+    ],
+    "contribution_sources": [
+      "vacuum",
+      "vacuum",
+      "air",
+      "air"
     ],
     "selected_scatterers": [
       "vacuum_window",

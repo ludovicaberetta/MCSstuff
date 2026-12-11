@@ -39,11 +39,12 @@ def main(config_path: str) -> int:
     params = SL.get_default_parameters_simulations(particle_type, energy_level, library_module=MyLib)
     params.update(config.get("parameters", {}))
     JL.apply_cut_defaults(params)
+    surface_errors = JL.check_surface_settings(params, MyLib)  # any number N >= 1 of scoring surfaces
     table_setting = config.get("scatterer_table", "default")
     if table_setting != "default":
         params["scatterer_table"] = JL.table_from_config(table_setting, SL.SCATTERER_COLUMNS_simulations)
 
-    errors = JL.check_files(file=file)
+    errors = surface_errors + JL.check_files(file=file)
     errors += SL.validate_inputs_simulations(file, params)
     try:
         MyLib.validate_scatterer_table(pd.DataFrame(params["scatterer_table"]))
@@ -55,6 +56,7 @@ def main(config_path: str) -> int:
 
     saver = JL.ResultSaver(config["output_dir"])
     saver.json({"file": file, "parameters": params}, "parameters_used", description="Input file and parameters used")
+    JL.save_surface_setup(saver, params, MyLib)
 
     def analysis():
         MyLib.constant_parameters = params  # same as the Streamlit page does before running
